@@ -1,0 +1,12 @@
+*
+!.gitignore
+!README.md
+!SKILL.md
+!agents/
+!agents/openai.yaml
+!scripts/
+!scripts/collect.py
+!scripts/inventory.py
+!scripts/watch.py
+!scripts/task.md
+!scripts/test_watch.py

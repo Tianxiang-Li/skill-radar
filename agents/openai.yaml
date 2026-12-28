@@ -1,0 +1,4 @@
+interface:
+  display_name: "小红书 UI 技能巡检"
+  short_description: "从小红书发现免费 UI 工具和技能，按仓库去重、验证依赖并生成报告"
+  default_prompt: "使用 $xhs-ui-skill-watch 检查本机环境，并只读巡检小红书热门 UI 技能和免费工具。"
