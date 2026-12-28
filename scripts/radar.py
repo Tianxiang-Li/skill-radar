@@ -3,8 +3,9 @@
 import math
 import re
 from collections import defaultdict
-import topics
+
 import picks
+import topics
 
 FREE = {
     "MIT",
@@ -137,9 +138,17 @@ def combine(data, ranks, keys, local):
                 skip=reason,
             )
         )
+    github_only = not any(c["heat"] for c in candidates)
+    weights = (
+        (("heat", 0), ("stars", 50), ("week", 50))
+        if github_only
+        else (("heat", 40), ("stars", 30), ("week", 30))
+    )
     for c in candidates:
+        if github_only and c["week"] is None and not c["skip"]:
+            c["skip"] = "缺少七天获星数据"
         points = {}
-        for k, weight in (("heat", 40), ("stars", 30), ("week", 30)):
+        for k, weight in weights:
             peak = max([r[k] or 0 for r in candidates] + [1])
             points[k] = round(weight * math.log1p(c[k] or 0) / math.log1p(peak), 2)
         c.update(points=points, score=round(sum(points.values()), 2))
@@ -151,8 +160,11 @@ def render(candidates, unresolved):
     lines = [
         "## 综合候选",
         "",
-        "分数只用于安排审核顺序。小红书互动 40 分、总星数 30 分、七天获星 30 分。"
-        "未匹配到笔记的仓库不计互动分。",
+        (
+            "分数只用于安排审核顺序。小红书互动 40 分、总星数 30 分、七天获星 30 分。未匹配到笔记的仓库不计互动分。"
+            if any(c["heat"] for c in candidates)
+            else "GitHub 双榜各占 50 分。分数只用于安排审核顺序。"
+        ),
         "",
         "| 仓库 | 分类 | 赞藏合计 | 总星 | 七天获星 | 分数 | 初筛 |",
         "|---|---|---:|---:|---:|---:|---|",

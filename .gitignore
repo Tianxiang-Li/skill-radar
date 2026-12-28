@@ -18,3 +18,7 @@
 !scripts/radar.py
 !scripts/install.py
 !scripts/test_radar.py
+!scripts/xhs_status.py
+!scripts/xhs_observe.py
+!scripts/xhs_policy.py
+!scripts/test_fallback.py

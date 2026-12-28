@@ -1,5 +1,6 @@
 """Offline checks using synthetic notes, fake directories and mocked commands."""
 
+import datetime as dt
 import json
 import tempfile
 import unittest
@@ -7,12 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import collect
-import inventory
-import watch
 import github_rank as gh
+import inventory
 import picks
-import datetime as dt
-
+import watch
 
 scan_real = gh.scan
 
@@ -24,6 +23,7 @@ class Tests(unittest.TestCase):
         self.base = Path(tmp.name)
         for stub in (
             patch.object(watch, "inventory", return_value=[]),
+            patch.object(collect.xhs_status, "observer", return_value=None),
             patch.object(gh, "scan", return_value=dict(at="test", searched=0, errors=0, rows=[])),
         ):
             stub.start()
@@ -70,7 +70,7 @@ class Tests(unittest.TestCase):
             patch.object(collect.time, "sleep"),
         ):
             data = collect.collect()
-            self.assertEqual(calls.call_count, 9)
+            self.assertEqual(calls.call_count, 2)
             self.assertEqual(len(data["notes"]), 1)
             self.assertNotIn("example", json.dumps(data))
             self.assertEqual(next(iter(data["notes"].values()))["saves"], 32)
@@ -100,13 +100,14 @@ class Tests(unittest.TestCase):
             patch.object(watch, "audit") as audit,
             patch.object(watch.sp, "run"),
         ):
-            watch.run(True, True)
-            watch.run(True, True)
+            watch.run(True, True, with_xhs=True)
+            watch.run(True, True, with_xhs=True)
             self.assertEqual(scan.call_count, 1)
             self.assertIn("NEED_LOGIN", (self.base / "最新报告.md").read_text())
             app.return_value = "two"
-            watch.run(True, True)
-            self.assertEqual(scan.call_count, 2)
+            watch.run(True, True, with_xhs=True)
+            self.assertEqual(scan.call_count, 1)
+            self.assertIn("暂停", (self.base / "最新报告.md").read_text())
             audit.assert_not_called()
 
     def test_default_read_only(self):
@@ -291,7 +292,7 @@ class Tests(unittest.TestCase):
         with patch.object(watch, "BASE", self.base), patch.object(watch, "audit") as audit:
             gh.scan.return_value = result
             with patch.object(watch, "collect", return_value={"status": "NEED_LOGIN"}):
-                self.assertEqual(watch.run(False, False), 2)
+                self.assertEqual(watch.run(False, False, with_xhs=True), 0)
             report = (self.base / "最新报告.md").read_text()
             for value in ("NEED_LOGIN", "1,234", "7,777", "2026-12-21", "2026-12-27"):
                 self.assertIn(value, report)

@@ -8,7 +8,9 @@ import re
 import subprocess
 import time
 import urllib.parse
+
 import topics
+import xhs_status
 
 P = pathlib.Path
 os.umask(0o077)
@@ -48,104 +50,97 @@ def clean(text):
     return " ".join(text.split())
 
 
-def collect(args=(), keys=topics.ALL):
+def request(action, value):
+    search = action == "search"
+    command = ["agent-reach", "xiaohongshu", action, value]
+    if search:
+        command.extend(["--limit", "6"])
+    helper = xhs_status.observer(value) if search else None
+    try:
+        response = subprocess.run(
+            command + ["--backend", "opencli"],
+            capture_output=True,
+            check=False,
+            timeout=160 if search else 100,
+        )
+        reply = json.loads(response.stdout)
+    except FileNotFoundError:
+        return "NEED_SETUP", []
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        reply = {}
+    finally:
+        observed = xhs_status.finish(helper)
+    status = xhs_status.classify(reply, observed, detail=not search)
+    return status, reply["items"] if status == "OK" else []
+
+
+def sample(result, keys, index):
+    query = topics.searches(keys)[index % len(keys)]
+    status, items = request("search", query)
+    result["queries"].append([query, len(items) if status in {"OK", "NO_RESULTS"} else None])
+    result["status"] = status
+    if status != "OK":
+        return []
+    selected = {}
+    for item in items[:6]:
+        url = urllib.parse.urlsplit(item.get("url") or "")
+        if (
+            url.scheme != "https"
+            or url.netloc != "www.xiaohongshu.com"
+            or not re.fullmatch(r"/(explore|search_result)/[a-f0-9]{24}", url.path)
+        ):
+            continue
+        title = item.get("title") or ""
+        if topics.matches(title, keys) or re.search("skill|技能|开源", title, re.I):
+            selected.setdefault(url.path.split("/")[-1], item)
+    ranked = sorted(
+        selected.values(),
+        key=lambda x: (
+            (field(x, {"likes", "likedcount", "likecount"}) or 0)
+            + (field(x, {"collects", "saves", "collectedcount", "collectcount"}) or 0)
+        ),
+        reverse=True,
+    )
+    notes = []
+    for hit in ranked[:2]:
+        if (
+            hit.get("text")
+            and field(hit, {"collects", "saves", "collectedcount", "collectcount"}) is not None
+        ):
+            notes.append(hit)
+            continue
+        time.sleep(2)
+        result["details"] += 1
+        status, detail = request("read", hit["url"])
+        if status != "OK":
+            result["status"] = status
+            return []  # incomplete batch must not affect GitHub-only ranking
+        note = detail[0]
+        notes.append(dict(hit, text=note.get("text") or "", raw=note.get("raw") or hit.get("raw")))
+    return notes
+
+
+def collect(args=(), keys=topics.ALL, index=0):
     result = {
         "time": dt.datetime.now().astimezone().isoformat(),
         "queries": [],
+        "details": 0,
         "notes": {},
         "status": "OK",
     }
-    selected = {}
     authors = {}
-    queries = args or topics.searches(keys)
-    for ix, q in enumerate(queries):
+    for path in args or [None]:
         if args:
-            d = json.loads(P(q).read_text())
-        else:
-            if ix:
-                time.sleep(12)
-            try:
-                d = json.loads(
-                    subprocess.run(
-                        [
-                            "agent-reach",
-                            "xiaohongshu",
-                            "search",
-                            q,
-                            "--limit",
-                            "20",
-                            "--backend",
-                            "opencli",
-                        ],
-                        capture_output=True,
-                        check=False,
-                        timeout=160,
-                    ).stdout
-                )
-            except (ValueError, OSError, subprocess.TimeoutExpired):
-                result["status"] = "CHANNEL_ERROR"
+            d = json.loads(P(path).read_text())
+            result["status"] = xhs_status.classify(d)
+            if result["status"] != "OK":
+                result["notes"].clear()
                 break
-        result["queries"].append([P(q).name, len(d.get("items", []))])
-        if not d.get("ok"):
-            result["status"] = (d.get("error") or {}).get("code", "ERROR")
-            break
-        if not args:
-            for i in d["items"]:
-                u = urllib.parse.urlsplit(i.get("url") or "")
-                if (
-                    u.scheme != "https"
-                    or u.netloc != "www.xiaohongshu.com"
-                    or not re.fullmatch(r"/(explore|search_result)/[a-f0-9]{24}", u.path)
-                ):
-                    continue
-                title = i.get("title") or ""
-                if topics.matches(title, keys) or re.search("skill|技能|开源", title, re.I):
-                    selected[u.path.split("/")[-1]] = i
-            if ix + 1 < len(queries):
-                continue
-            d["items"] = []
-            ranked = sorted(
-                selected.values(),
-                key=lambda x: (
-                    (field(x, {"likes", "likedcount", "likecount"}) or 0)
-                    + (field(x, {"collects", "saves", "collectedcount", "collectcount"}) or 0)
-                ),
-                reverse=True,
-            )
-            for hit in ranked[:10]:
-                time.sleep(2)
-                try:
-                    detail = json.loads(
-                        subprocess.run(
-                            [
-                                "agent-reach",
-                                "xiaohongshu",
-                                "read",
-                                hit["url"],
-                                "--backend",
-                                "opencli",
-                            ],
-                            capture_output=True,
-                            check=False,
-                            timeout=100,
-                        ).stdout
-                    )
-                except (ValueError, OSError, subprocess.TimeoutExpired):
-                    result["status"] = "CHANNEL_ERROR"
-                    break
-                if not detail.get("ok"):
-                    result["status"] = (detail.get("error") or {}).get("code", "ERROR")
-                    break
-                if detail.get("items"):
-                    note = detail["items"][0]
-                    d["items"].append(
-                        dict(
-                            hit,
-                            text=note.get("text") or "",
-                            raw=note.get("raw") or hit.get("raw"),
-                        )
-                    )
-        for i in d["items"]:
+            items = d["items"]
+            result["queries"].append([P(path).name, len(items)])
+        else:
+            items = sample(result, keys, index)
+        for i in items:
             u = urllib.parse.urlsplit(i.get("url") or "")
             if (
                 u.scheme != "https"

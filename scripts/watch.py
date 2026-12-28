@@ -12,13 +12,14 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
+import github_rank
+import install as installer
+import picks
+import radar
+import topics
+import xhs_policy
 from collect import collect
 from inventory import inventory
-import github_rank
-import picks
-import topics
-import radar
-import install as installer
 
 BASE = Path.home() / ".local/share/skill-radar"
 HERE = Path(__file__).resolve().parent
@@ -117,7 +118,16 @@ def get_ranks(keys, data, cli):
     return out
 
 
-def run(install, scheduled, action="once", names=None, github_cli=False, keys=topics.ALL, limit=3):
+def run(
+    install,
+    scheduled,
+    action="once",
+    names=None,
+    github_cli=False,
+    keys=topics.ALL,
+    limit=3,
+    with_xhs=False,
+):
     if scheduled:
         token = session()
         record = BASE / "session"
@@ -143,21 +153,22 @@ def run(install, scheduled, action="once", names=None, github_cli=False, keys=to
             data = {}
             if action != "github":
                 try:
-                    data = collect(keys=keys)
-                except (OSError, ValueError, TypeError, KeyError, AttributeError, sp.SubprocessError):
-                    data = dict(status="CHANNEL_ERROR", notes={})
+                    data = xhs_policy.get(BASE, keys, with_xhs, scheduled, collect)
+                    description = xhs_policy.describe(data)
+                except (
+                    OSError,
+                    ValueError,
+                    OverflowError,
+                    TypeError,
+                    KeyError,
+                    IndexError,
+                    AttributeError,
+                    sp.SubprocessError,
+                ):
+                    data = dict(status="STATE_ERROR", source="paused", notes={})
+                    description = xhs_policy.describe(data)
                 write(work / "notes.json", json.dumps(data, ensure_ascii=False, indent=2))
-                if data["status"] != "OK":
-                    parts.append(
-                        "小红书渠道 · " + data["status"] + "。本轮未安装。请核查登录、限流及服务状态。"
-                    )
-                    status = 2
-                else:
-                    notes = ["## 小红书热度（本轮样本）"]
-                    for url, note in data["notes"].items():
-                        title = note["title"].replace("<", "＜").replace(">", "＞")
-                        notes.append(f"- [{title}]({url}) · 赞 {note['likes']} · 收藏 {note['saves']}")
-                    parts.append("\n".join(notes))
+                parts.append(description)
             ranks = get_ranks(keys, data, github_cli)
             write(work / "github.json", json.dumps(ranks, ensure_ascii=False))
             ranking = github_rank.render(ranks)
@@ -168,6 +179,11 @@ def run(install, scheduled, action="once", names=None, github_cli=False, keys=to
                 candidates, pending = radar.combine(data, ranks, keys, local)
                 write(work / "candidates.json", json.dumps(candidates, ensure_ascii=False, indent=2))
                 parts.append(radar.render(candidates, pending))
+                github_only = not any(c["heat"] for c in candidates)
+                if ranks["rows"] and github_only:
+                    parts.append(
+                        "筛选依据为 GitHub 双榜，没有可计分的小红书互动。仅有总星数据的仓库只展示，不自动安装。"
+                    )
                 mirrors = sum(row.get("mirror_count", 0) for row in ranks["rows"])
                 if mirrors:
                     parts.append(f"按 GitHub 文件标识合并了 {mirrors} 个同仓库重复入口。")
@@ -175,6 +191,13 @@ def run(install, scheduled, action="once", names=None, github_cli=False, keys=to
                 if not ranks["rows"] and (ranks["errors"] or install):
                     status = 2
                     parts.append("缺少可核实的 GitHub 仓库，本轮未安装。")
+                elif (
+                    ranks["rows"]
+                    and not any(r.get("week") is not None for r in ranks["rows"])
+                    and github_only
+                ):
+                    status = 2
+                    parts.append("缺少可核实的七天获星数据，本轮未安装。")
             parts.append(ranking)
         if not install:
             parts.append("只读模式，未安装。")
@@ -206,7 +229,7 @@ def run(install, scheduled, action="once", names=None, github_cli=False, keys=to
     return status
 
 
-def enable(install, github_cli=False, limit=3):
+def enable(install, github_cli=False, limit=3, with_xhs=False):
     if sys.platform != "darwin":
         raise SystemExit("启动任务仅支持 macOS")
     if any(
@@ -218,14 +241,16 @@ def enable(install, github_cli=False, limit=3):
         )
     ):
         raise SystemExit("已存在巡检任务，未重复注册。")
-    if not ready() or not shutil.which("agent-reach"):
-        raise SystemExit("请先检查 Codex 登录和 Agent Reach 安装")
+    if not ready():
+        raise SystemExit("请先检查 Codex 登录")
     AGENTS.mkdir(parents=True, exist_ok=True)
     args = [sys.executable, "-B", str(HERE / "watch.py"), "tick", "--limit", str(limit)]
     if install:
         args.append("--install")
     if github_cli:
         args.append("--github-cli")
+    if with_xhs:
+        args.append("--with-xhs")
     env = {"PATH": os.environ["PATH"], "LANG": "en_US.UTF-8"}
     config = {
         "Label": LABEL,
@@ -272,7 +297,12 @@ def main():
     )
     parser.add_argument("--categories", nargs="+", help="分类代码或中文名，all 为全部")
     parser.add_argument("--limit", type=int, choices=[1, 2, 3], default=3, help="每轮最多审核的仓库数")
+    parser.add_argument(
+        "--with-xhs", action="store_true", help="明确允许通过 Agent Reach 低频使用小红书渠道"
+    )
     args = parser.parse_args()
+    if args.with_xhs and args.action not in ("once", "enable", "tick"):
+        parser.error("--with-xhs 仅适用于 once、enable 和 tick")
     if args.github_cli and args.action not in ("github", "once", "enable", "tick", "picks"):
         parser.error("--github-cli 仅适用于 github、once、enable、tick 和 picks")
     if args.only and args.action != "picks":
@@ -327,7 +357,7 @@ def main():
         print("Reports", BASE)
         print("分类", topics.label(selected))
     elif args.action == "enable":
-        enable(args.install, args.github_cli, args.limit)
+        enable(args.install, args.github_cli, args.limit, args.with_xhs)
     elif args.action == "disable":
         if PLIST.exists():
             if plistlib.loads(PLIST.read_bytes()).get("Label") != LABEL:
@@ -357,6 +387,7 @@ def main():
                 args.github_cli,
                 selected,
                 args.limit,
+                args.with_xhs,
             )
 
 

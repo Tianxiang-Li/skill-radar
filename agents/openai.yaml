@@ -1,4 +1,4 @@
 interface:
   display_name: "Skill Radar · 技能雷达"
-  short_description: "按兴趣结合小红书和 GitHub 双榜发现技能，去重并按需安装测试"
-  default_prompt: "用 $skill-radar 列出兴趣分类，让我选好后只读查看小红书热度、GitHub 双榜和本机查重结果。"
+  short_description: "按兴趣从 GitHub 双榜发现技能，可选小红书热度，查重并按需安装测试"
+  default_prompt: "用 $skill-radar 列出兴趣分类，让我选好后只读查看 GitHub 双榜和本机查重结果，不访问小红书。"
