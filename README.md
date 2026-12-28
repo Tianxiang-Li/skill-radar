@@ -4,6 +4,42 @@
 
 [首次安装](#安装) · [查看报告示例](#运行一次会得到什么) · [开启自动巡检](#每次启动时运行) · [排查问题](#常见问题)
 
+## 不登录小红书也能用
+
+先按下方[安装步骤](#安装)克隆仓库，进入技能目录。查看精选清单或 GitHub 榜单只需要 Python 3.9+。安装模式另需已登录的 Codex CLI，会消耗 Codex 额度。
+
+### 精选技能
+
+在 Codex 中说「用 $xhs-ui-skill-watch 给我看精选清单，只安装我还没有的 Hallmark 和 Diagram Design，检查依赖并测试」。也可以在终端选择。
+
+```sh
+python3 -B scripts/watch.py picks
+python3 -B scripts/watch.py picks --only hallmark diagram-design --install
+```
+
+| 名称 | 用处 | 免费许可与检查 |
+|---|---|---|
+| [impeccable](https://github.com/pbakaus/impeccable) | 审查现有页面 | Apache-2.0，核验本机引擎并离线检查，不注册钩子 |
+| [hallmark](https://github.com/Nutlope/hallmark) | 设计新页面 | MIT，检查参考文件和渲染，照片另核许可 |
+| [diagram-design](https://github.com/cathrynlavery/diagram-design) | 架构图和流程图 | MIT，检查布局和 PNG、PDF 导出 |
+| [grill-me](https://github.com/mattpocock/skills) | 通过追问厘清需求 | MIT，检查实际入口 grilling，已有同功能插件时跳过 |
+| [humanizer](https://github.com/blader/humanizer) | 润色英文文案 | MIT，用示例检查是否保留事实与数字 |
+
+`picks --install` 会把全部五项交给 Codex 逐项审核，只有满足免费、去重、安全和依赖条件的项目才会安装。可用 `--only` 限定范围。精选属于维护者推荐，不计入小红书或 GitHub 热度。查看 `~/.local/share/xhs-ui-skill-watch/精选报告.md` 了解跳过原因。
+
+### GitHub 双榜
+
+```sh
+python3 -B scripts/watch.py github
+```
+
+单独查榜只读，报告位于 `~/.local/share/xhs-ui-skill-watch/GitHub榜单.md`。常规巡检及启动巡检也会把榜单附在当轮报告中。仅在已授权安装模式下，Codex 才会评估榜单里的相关候选。
+
+- 每次用四组 [GitHub 搜索](https://docs.github.com/en/rest/search/search#search-repositories) 查询 Agent Skills、Claude UI、Codex 设计及近 30 天新建的 Agent Skills 仓库，每组取总星数最高的 6 个。按仓库去重，排除 fork 和归档，核实存在 SKILL.md。样本最多 24 个，不代表全站。
+- 总星榜取样本中当前总星数前五。增速榜取同样本中最近 168 小时获星数前五，按 [GitHub 加星时间](https://docs.github.com/en/rest/activity/starring#list-stargazers) 分页查找窗口边界，只计仍保留的星，不等于净增。使用 UTC 时间，不保存加星账号。
+- 使用匿名公开接口，每轮最多 48 次请求，约 75 秒预算。连续运行可能触发限流。已知总星数但缺少完整加星时间的仓库可进入总榜，增速不会填零。网络异常时报告标记缺失，仍会尝试小红书检索。具体查询与聚合数据见当轮 github.json。
+- 星数属于整个仓库，不能说明其中每个子技能都值得安装。仍需逐项核对原始来源、免费条件、重复情况及依赖。
+
 ## 运行一次会得到什么
 
 下面是虚构数据，展示如何读报告。每轮的笔记、热度和安装结果都会变化。
@@ -87,7 +123,7 @@ python3 -B scripts/watch.py once
 
 四组关键词各取最多 20 条，按笔记 ID 去重并预选最多 10 篇正文，按可见点赞和收藏排序。结果只代表检索样本。登录失效或渠道受限会停止，不自动切换账号。
 
-安装模式需要支持 `--approve-for-me` 的 Codex CLI。审核使用现有账号额度，具体费用取决于账号方案。只选不要求付费、绑卡或试用的工具。每轮上限为 3 个技能、2 个独立工具。以 GitHub 仓库及子路径、名称、文件和正文摘要、安装记录及功能比对重复项。参考 [审核任务](scripts/task.md)。筛选、依赖检查和安装由模型执行，受网络与审批限制，不能保证每次都有新增项目或发现所有风险。
+安装模式需要支持 `--approve-for-me` 的 Codex CLI。审核使用现有账号额度，具体费用取决于账号方案。只选不要求付费、绑卡或试用的工具。小红书常规巡检每轮上限为 3 个技能、2 个独立工具。单独运行 picks 只审核指定的精选项。以 GitHub 仓库及子路径、名称、文件和正文摘要、安装记录及功能比对重复项。参考 [审核任务](scripts/task.md)。筛选、依赖检查和安装由模型执行，受网络与审批限制，不能保证每次都有新增项目或发现所有风险。
 
 ## 隐私和报告
 

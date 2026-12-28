@@ -9,6 +9,12 @@ from unittest.mock import patch
 import collect
 import inventory
 import watch
+import github_rank as gh
+import picks
+import datetime as dt
+
+
+scan_real = gh.scan
 
 
 class Tests(unittest.TestCase):
@@ -16,6 +22,10 @@ class Tests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
+        for stub in (patch.object(watch, "inventory", return_value=[]),
+                     patch.object(gh, "scan", return_value=dict(at="test", searched=0, errors=0, rows=[]))):
+            stub.start()
+            self.addCleanup(stub.stop)
 
     def test_redaction_and_ranking(self):
         f = self.base / "data.json"
@@ -111,6 +121,57 @@ class Tests(unittest.TestCase):
         ):
             self.assertEqual(watch.run(False, False), 0)
             audit.assert_not_called()
+
+
+    def test_curated(self):
+        found = [{"name": "alias", "source": ["NUTLOPE/HALLMARK.git", "skills/hallmark/SKILL.md"]},
+                 {"name": "grilling"}, {"name": "other", "source": ["blader/humanizer", "SKILL.md"]}]
+        self.assertEqual([x["name"] for x in picks.candidates(None, found)], ["impeccable", "diagram-design"])
+
+    def test_install_selected_only(self):
+        with patch.object(watch, "BASE", self.base), patch.object(watch, "collect") as collect_notes, patch.object(watch, "audit", return_value="test") as audit:
+            watch.run(False, False, "picks")
+            audit.assert_not_called()
+            watch.run(True, False, "picks", ["humanizer", "humanizer"])
+            work, prompt = audit.call_args.args
+            self.assertEqual([x["name"] for x in json.loads((work / "selected.json").read_text())], ["humanizer"])
+            self.assertIn(b"selected.json", prompt)
+            collect_notes.assert_not_called()
+
+    def test_week(self):
+        old = {"starred_at": "2026-01-01T00:00:00Z"}
+        recent = {"starred_at": "2026-01-14T00:00:00Z"}
+        cutoff = dt.datetime(2026, 1, 10, tzinfo=gh.UTC)
+        def request(path):
+            n = int(path.split("=")[-1])
+            rows = [old]*100 if n < 3 else [old]*27+[recent]*73 if n == 3 else [recent]*(8 if n == 9 else 100)
+            return rows, '<https://api.github.com/x?per_page=100&page=9>; rel="last"'
+        self.assertEqual(gh.weekly("a/b", cutoff, request), 581)
+        self.assertIsNone(gh.weekly("a/b", cutoff, lambda p: ([old], '<x>; rel="next"')))
+        self.assertEqual(gh.weekly("a/b", cutoff, lambda p: ([old, recent], "")), 1)
+
+    def test_truncated_stars(self):
+        now = dt.datetime.now(gh.UTC)
+        response = [{"starred_at": now.isoformat()}]
+        self.assertIsNone(gh.weekly("a/b", now, lambda p: (response, ""), 80000))
+
+    def test_two_rankings(self):
+        rows = [dict(repo="a/large", stars=600, week=2), dict(repo="b/fast", stars=40, week=30)]
+        report = gh.render(dict(rows=rows, at="UTC", searched=2, errors=0))
+        total, recent = report.split("### 近 7 天")
+        self.assertLess(total.index("a/large"), total.index("b/fast"))
+        self.assertGreater(recent.index("a/large"), recent.index("b/fast"))
+
+    def test_ranking(self):
+        def request(path):
+            if path.startswith("/search"):
+                return {"items": [{"full_name": r, "stargazers_count": 2} for r in ("a/b", "A/B", "c/d")]}, ""
+            if "/git/trees/" in path:
+                return {"tree": [{"type":"blob", "path":"SKILL.md" if "a/b" in path else "README.md"}]}, ""
+            raise TimeoutError()
+        result = scan_real(request)
+        self.assertEqual(result["rows"], [dict(repo="a/b", stars=2, week=None)])
+        self.assertIn("暂无可核实数据", gh.render(result))
 
 
 if __name__ == "__main__":

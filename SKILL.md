@@ -1,11 +1,17 @@
 ---
 name: xhs-ui-skill-watch
-description: 在 macOS 上配置 Agent Reach 小红书渠道，检索热门 UI 技能与免费设计工具，按 GitHub 来源及内容去重，检查依赖并生成报告。支持一次性只读检索、经授权的自动安装与 Codex 启动巡检。
+description: 在 macOS 上配置 Agent Reach 小红书渠道，检索 GitHub 总星榜、近 7 天获星榜、精选技能及小红书热门 UI 技能与免费设计工具，按 GitHub 来源及内容去重，检查依赖并生成报告。支持一次性只读检索、经授权的自动安装与 Codex 启动巡检。
 ---
 
 # 小红书 UI 技能巡检
 
 从本技能所在目录运行命令。只在用户要求发现、安装或巡检工具时使用。需要设计页面本身时使用相应设计技能。
+
+## 按请求选择入口
+
+- 只查 GitHub 总星数或增速时运行 `python3 -B scripts/watch.py github`。区分两个榜单，说明样本和数据不足。不要推断缺失的星数。
+- 只看精选时运行 `python3 -B scripts/watch.py picks`。精选包含 impeccable、hallmark、diagram-design、grill-me 和 humanizer。用户要求安装哪些就使用 `picks --only 名称 ... --install`。只有明确要求整套时使用 `picks --install`。读取精选报告，区分可用、重复、失败和跳过。用户未授权时只预览。
+- 以上两个入口无需配置小红书。常规巡检报告自动附带双榜与精选，精选不自动批量安装。
 
 ## 首次配置
 
