@@ -138,22 +138,39 @@ class Tests(unittest.TestCase):
             self.assertIn(b"selected.json", prompt)
             collect_notes.assert_not_called()
 
-    def test_week(self):
-        old = {"starred_at": "2026-01-01T00:00:00Z"}
-        recent = {"starred_at": "2026-01-14T00:00:00Z"}
-        cutoff = dt.datetime(2026, 1, 10, tzinfo=gh.UTC)
-        def request(path):
-            n = int(path.split("=")[-1])
-            rows = [old]*100 if n < 3 else [old]*27+[recent]*73 if n == 3 else [recent]*(8 if n == 9 else 100)
-            return rows, '<https://api.github.com/x?per_page=100&page=9>; rel="last"'
-        self.assertEqual(gh.weekly("a/b", cutoff, request), 581)
-        self.assertIsNone(gh.weekly("a/b", cutoff, lambda p: ([old], '<x>; rel="next"')))
-        self.assertEqual(gh.weekly("a/b", cutoff, lambda p: ([old, recent], "")), 1)
+    @staticmethod
+    def week(sunday, counts):
+        start = dt.datetime.fromisoformat(sunday).replace(tzinfo=gh.UTC)
+        return dict(week=int(start.timestamp()), days=counts, total=sum(counts))
 
-    def test_truncated_stars(self):
-        now = dt.datetime.now(gh.UTC)
-        response = [{"starred_at": now.isoformat()}]
-        self.assertIsNone(gh.weekly("a/b", now, lambda p: (response, ""), 80000))
+    def test_week_crosses_year_and_skips_today(self):
+        instant = dt.datetime.fromisoformat("2027-01-04T02:00:00+08:00")
+        dates = gh.window(instant)
+        self.assertEqual((dates[0], dates[-1]), ("2026-12-27", "2027-01-02"))
+        weeks = [self.week("2027-01-03", [400] + [0]*6),
+                 self.week("2026-12-27", [1, 2, 3, 4, 5, 6, 7])]
+        self.assertEqual(gh.daily_stars(weeks, dates), [1, 2, 3, 4, 5, 6, 7])
+
+    def test_daily_aggregation(self):
+        dates = gh.window(dt.datetime(2026, 12, 28, tzinfo=gh.UTC))
+        previous = self.week("2026-12-20", [999, 0, 10, 20, 30, 40, 50])
+        current = self.week("2026-12-27", [60, 999, 0, 0, 0, 0, 0])
+        previous["week"] -= 3600  # UTC Saturday, local Sunday.
+        self.assertEqual(gh.daily_stars([previous, current], dates),
+                         [0, 10, 20, 30, 40, 50, 60])
+        self.assertIsNone(gh.daily_stars([current], dates))
+        with self.assertRaises(ValueError):
+            gh.daily_stars([current, current], dates)
+
+    def test_history_format(self):
+        dates = gh.window(dt.datetime(2026, 12, 27, tzinfo=gh.UTC))
+        zero = self.week("2026-12-20", [0]*7)
+        self.assertEqual(gh.daily_stars([zero], dates), [0]*7)
+        for broken in [dict(zero, total=42), dict(zero, days=[0]*6),
+                       dict(zero, days=[-1, 1]+[0]*5), dict(zero, days=[False]*7),
+                       dict(zero, week="not a timestamp")]:
+            with self.assertRaises(ValueError):
+                gh.daily_stars([broken], dates)
 
     def test_two_rankings(self):
         rows = [dict(repo="a/large", stars=600, week=2), dict(repo="b/fast", stars=40, week=30)]
@@ -163,15 +180,124 @@ class Tests(unittest.TestCase):
         self.assertGreater(recent.index("a/large"), recent.index("b/fast"))
 
     def test_ranking(self):
+        paths = []
+
+        def request(path):
+            paths.append(path)
+            if path.startswith("/search"):
+                self.assertIn("is%3Apublic", path)
+                return {"items": [{"full_name": r, "stargazers_count": 4242}
+                                  for r in ("a/b", "A/B", "c/d", "e/f")] + [
+                                      dict(full_name="secret/repo", private=True, stargazers_count=99)]}
+            if "/git/trees/" in path:
+                return {"tree": [{"type": "blob", "path": "README.md" if "c/d" in path else "x/SKILL.md"}]}
+            self.assertTrue(path.endswith("/stargazers/history?per_page=2"))
+            if "e/f" in path:
+                return []
+            return [self.week("2026-12-27", [7, 999, 0, 0, 0, 0, 0]),
+                    self.week("2026-12-20", [888, 1, 2, 3, 4, 5, 6])]
+
+        result = scan_real(request, dt.datetime(2026, 12, 28, tzinfo=gh.UTC))
+        self.assertEqual(result["searched"], 3)
+        self.assertEqual(len(paths), 9)
+        self.assertEqual(result["rows"][0]["week"], 28)
+        self.assertEqual(result["rows"][0]["daily"], list(range(1, 8)))
+        self.assertIsNone(result["rows"][1]["week"])
+        self.assertIn("未覆盖全部七天", gh.render(result))
+        self.assertNotIn("secret", str(result))
+
+    def test_network_retry(self):
+        calls = []
+
+        def request(path):
+            calls.append(path)
+            if len(calls) == 1:
+                raise gh.http.client.IncompleteRead(b"")
+            return {"items": []}
+
+        with patch.object(gh.time, "sleep"):
+            result = scan_real(request)
+        self.assertEqual(result["errors"], 0)
+        self.assertEqual(result["retries"], 1)
+        self.assertEqual(calls[0], calls[1])
+
+    def test_rate_limit_stops_requests(self):
+        def limited(path):
+            raise gh.urllib.error.HTTPError(path, 403, "", {"X-RateLimit-Remaining": "0"}, None)
+
+        result = scan_real(limited)
+        self.assertEqual(result["requests"], 1)
+        self.assertIn("403", gh.render(result))
+
+    def test_anonymous_gzip(self):
+        import io
+        response = io.BytesIO(gh.gzip.compress(b'{"items":[]}'))
+        response.headers = {"Content-Encoding": "gzip"}
+        with patch.object(gh.urllib.request, "urlopen", return_value=response) as send:
+            self.assertEqual(gh.get("/search/repositories?q=demo"), {"items": []})
+            headers = {k.lower(): v for k, v in send.call_args.args[0].header_items()}
+            self.assertNotIn("authorization", headers)
+            self.assertEqual(headers["x-github-api-version"], "2026-03-10")
+
+    def test_opt_in_cli(self):
+        with patch.object(gh.subprocess, "run") as command:
+            command.return_value = watch.sp.CompletedProcess([], 0, stdout=b"[]")
+            self.assertEqual(gh.get_cli("/repos/a/b/stargazers/history?per_page=2"), [])
+            args = command.call_args.args[0]
+            self.assertEqual(args[:6], ["gh", "api", "--hostname", "github.com", "--method", "GET"])
+            self.assertNotIn("--paginate", args)
+
+    def test_github_only_fails_without_history(self):
+        result = dict(at="test", searched=1, errors=1, rows=[dict(repo="a/b", week=None, stars=50)])
+        with patch.object(watch, "BASE", self.base), patch.object(watch, "collect") as notes:
+            gh.scan.return_value = result
+            self.assertEqual(watch.run(False, False, "github", github_cli=True), 2)
+            gh.scan.assert_called_once_with(gh.get_cli)
+            notes.assert_not_called()
+            self.assertIn("a/b", (self.base / "GitHub榜单.md").read_text())
+
+    def test_read_only_week_appears_even_if_channel_needs_login(self):
+        result = dict(at="test", searched=1, errors=0, dates=["2026-12-21", "2026-12-27"],
+                      rows=[dict(repo="demo/skill", week=1234, stars=7777)])
+        with patch.object(watch, "BASE", self.base), patch.object(watch, "audit") as audit:
+            gh.scan.return_value = result
+            with patch.object(watch, "collect", return_value={"status": "NEED_LOGIN"}):
+                self.assertEqual(watch.run(False, False), 2)
+            report = (self.base / "最新报告.md").read_text()
+            for value in ("NEED_LOGIN", "1,234", "7,777", "2026-12-21", "2026-12-27"):
+                self.assertIn(value, report)
+            audit.assert_not_called()
+
+    def test_history_outage_preserves_total(self):
+        def request(path):
+            if "/search/" in path:
+                return {"items": [dict(full_name="demo/skill", stargazers_count=123)]}
+            if "/git/trees/" in path:
+                return {"tree": [dict(type="blob", path="SKILL.md")]}
+            raise gh.urllib.error.HTTPError(path, 422, "", {}, None)
+
+        result = scan_real(request)
+        self.assertEqual(result["rows"][0]["stars"], 123)
+        self.assertIsNone(result["rows"][0]["week"])
+        self.assertIn("422", result["rows"][0]["history_error"])
+        self.assertNotIn("0 ★", gh.render(result))
+
+    def test_full_sample_budget(self):
+        groups = iter(range(4))
+
         def request(path):
             if path.startswith("/search"):
-                return {"items": [{"full_name": r, "stargazers_count": 2} for r in ("a/b", "A/B", "c/d")]}, ""
+                group = next(groups)
+                return {"items": [dict(full_name=f"test/{group}-{i}", stargazers_count=10)
+                                  for i in range(6)]}
             if "/git/trees/" in path:
-                return {"tree": [{"type":"blob", "path":"SKILL.md" if "a/b" in path else "README.md"}]}, ""
-            raise TimeoutError()
-        result = scan_real(request)
-        self.assertEqual(result["rows"], [dict(repo="a/b", stars=2, week=None)])
-        self.assertIn("暂无可核实数据", gh.render(result))
+                return {"tree": [dict(type="blob", path="SKILL.md")]}
+            return [self.week("2026-12-20", [0]*7)]
+
+        result = scan_real(request, dt.datetime(2026, 12, 27, tzinfo=gh.UTC))
+        self.assertEqual(result["requests"], 52)
+        self.assertEqual(len(result["rows"]), 24)
+        self.assertTrue(all(x["week"] == 0 for x in result["rows"]))
 
 
 if __name__ == "__main__":

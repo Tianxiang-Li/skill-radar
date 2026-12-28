@@ -89,7 +89,7 @@ def audit(work, prompt=None):
     return dest.read_text().strip() or "未收到报告，安装状态未知。"
 
 
-def run(install, scheduled, action="once", names=None):
+def run(install, scheduled, action="once", names=None, github_cli=False):
     if scheduled:
         token = session()
         record = BASE / "session"
@@ -130,9 +130,10 @@ def run(install, scheduled, action="once", names=None):
             print(work / "report.md")
             return 0
         try:
-            ranks = github_rank.scan()
+            ranks = github_rank.scan(github_rank.get_cli) if github_cli else github_rank.scan()
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
             ranks = dict(at=stamp, rows=[], searched=0, errors=1)
+        ranks["mode"] = "gh" if github_cli else "anonymous"
         write(work / "github.json", json.dumps(ranks, ensure_ascii=False))
         ranking = github_rank.render(ranks)
         if action == "github":
@@ -140,7 +141,7 @@ def run(install, scheduled, action="once", names=None):
             write(BASE / "GitHub榜单.md", ranking)
             print(ranking)
             print(work / "report.md")
-            return 0 if ranks["rows"] else 2
+            return 0 if any(row.get("week") is not None for row in ranks["rows"]) else 2
         data = collect()
         write(work / "notes.json", json.dumps(data, ensure_ascii=False, indent=2))
         if data["status"] != "OK":
@@ -203,7 +204,7 @@ def run(install, scheduled, action="once", names=None):
     return status
 
 
-def enable(install):
+def enable(install, github_cli=False):
     if sys.platform != "darwin":
         raise SystemExit("启动任务仅支持 macOS")
     if PLIST.exists() or (AGENTS / "local.codex.ui-skills-on-start.plist").exists():
@@ -214,6 +215,8 @@ def enable(install):
     args = [sys.executable, "-B", str(HERE / "watch.py"), "tick"]
     if install:
         args.append("--install")
+    if github_cli:
+        args.append("--github-cli")
     env = {"PATH": os.environ["PATH"], "LANG": "en_US.UTF-8"}
     config = {
         "Label": LABEL,
@@ -246,7 +249,12 @@ def main():
         "--install", action="store_true", help="授权 Codex 审核并安装免费项目"
     )
     parser.add_argument("--only", nargs="+", choices=list(picks.CATALOG))
+    parser.add_argument(
+        "--github-cli", action="store_true", help="通过已登录的 gh 只读查询 GitHub 公开仓库"
+    )
     args = parser.parse_args()
+    if args.github_cli and args.action not in ("github", "once", "enable", "tick"):
+        parser.error("--github-cli 仅适用于 github、once、enable 和 tick")
     if args.only and args.action != "picks":
         parser.error("--only 仅适用于 picks")
     if args.install and args.action == "github":
@@ -263,7 +271,7 @@ def main():
         )
         print("Reports", BASE)
     elif args.action == "enable":
-        enable(args.install)
+        enable(args.install, args.github_cli)
     elif args.action == "disable":
         if PLIST.exists():
             if plistlib.loads(PLIST.read_bytes()).get("Label") != LABEL:
@@ -285,7 +293,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return 0
-            return run(args.install, args.action == "tick", args.action, args.only)
+            return run(args.install, args.action == "tick", args.action, args.only, args.github_cli)
 
 
 if __name__ == "__main__":

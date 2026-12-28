@@ -9,7 +9,7 @@ description: 在 macOS 上配置 Agent Reach 小红书渠道，检索 GitHub 总
 
 ## 按请求选择入口
 
-- 只查 GitHub 总星数或增速时运行 `python3 -B scripts/watch.py github`。区分两个榜单，说明样本和数据不足。不要推断缺失的星数。
+- 只查 GitHub 总星数或增速时运行 `python3 -B scripts/watch.py github`。说明样本、统计日期和缺失情况。增速取 GitHub 官方历史的七个逐日计数之和，按 UTC 日期排除当天。不要推断缺失的星数。默认匿名。用户明确允许使用本机 GitHub CLI 时才加 `--github-cli`，不要获取或输出凭据。
 - 只看精选时运行 `python3 -B scripts/watch.py picks`。精选包含 impeccable、hallmark、diagram-design、grill-me 和 humanizer。用户要求安装哪些就使用 `picks --only 名称 ... --install`。只有明确要求整套时使用 `picks --install`。读取精选报告，区分可用、重复、失败和跳过。用户未授权时只预览。
 - 以上两个入口无需配置小红书。常规巡检报告自动附带双榜与精选，精选不自动批量安装。
 

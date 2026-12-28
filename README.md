@@ -2,7 +2,7 @@
 
 **想知道小红书推荐的 UI 技能里，哪些值得装、哪些电脑上已经有了？** 这个 macOS 版 Codex Skill 会读取相关推荐笔记，按点赞和收藏整理候选。你可以只看清单，也可以让 Codex 核对 GitHub 来源、排除重复项、检查依赖并安装免费项目。
 
-[首次安装](#安装) · [查看报告示例](#运行一次会得到什么) · [开启自动巡检](#每次启动时运行) · [排查问题](#常见问题)
+[GitHub 双榜](#github-双榜) · [首次安装](#安装) · [查看报告示例](#运行一次会得到什么) · [开启自动巡检](#每次启动时运行) · [排查问题](#常见问题)
 
 ## 不登录小红书也能用
 
@@ -29,16 +29,43 @@ python3 -B scripts/watch.py picks --only hallmark diagram-design --install
 
 ### GitHub 双榜
 
+只查榜时，安装 Git 和 Python 3.9+ 后即可运行。无需小红书、Agent Reach、Codex 登录或 GitHub 令牌。首次使用可以在终端执行以下命令。
+
 ```sh
+mkdir -p ~/.codex/skills
+git clone --depth 1 https://github.com/Tianxiang-Li/xhs-ui-skill-watch.git ~/.codex/skills/xhs-ui-skill-watch
+cd ~/.codex/skills/xhs-ui-skill-watch
 python3 -B scripts/watch.py github
 ```
 
-单独查榜只读，报告位于 `~/.local/share/xhs-ui-skill-watch/GitHub榜单.md`。常规巡检及启动巡检也会把榜单附在当轮报告中。仅在已授权安装模式下，Codex 才会评估榜单里的相关候选。
+已有 Git 安装且没有本地修改时，在仓库目录运行 `git pull --ff-only` 后重新查榜。单独查榜只读。终端会显示两份前五名单和当轮报告路径。最新榜单在 `~/.local/share/xhs-ui-skill-watch/GitHub榜单.md`。常规巡检、启动巡检也会把双榜附在各自的报告里。
 
-- 每次用四组 [GitHub 搜索](https://docs.github.com/en/rest/search/search#search-repositories) 查询 Agent Skills、Claude UI、Codex 设计及近 30 天新建的 Agent Skills 仓库，每组取总星数最高的 6 个。按仓库去重，排除 fork 和归档，核实存在 SKILL.md。样本最多 24 个，不代表全站。
-- 总星榜取样本中当前总星数前五。增速榜取同样本中最近 168 小时获星数前五，按 [GitHub 加星时间](https://docs.github.com/en/rest/activity/starring#list-stargazers) 分页查找窗口边界，只计仍保留的星，不等于净增。使用 UTC 时间，不保存加星账号。
-- 使用匿名公开接口，每轮最多 48 次请求，约 75 秒预算。连续运行可能触发限流。已知总星数但缺少完整加星时间的仓库可进入总榜，增速不会填零。网络异常时报告标记缺失，仍会尝试小红书检索。具体查询与聚合数据见当轮 github.json。
-- 星数属于整个仓库，不能说明其中每个子技能都值得安装。仍需逐项核对原始来源、免费条件、重复情况及依赖。
+**两个榜单怎么读**
+
+| 榜单 | 统计方式 | 适合了解 |
+|---|---|---|
+| 总星榜 | 按搜索返回的仓库 Star 总数排序 | 哪些仓库长期受到关注 |
+| 增速榜 | 按 [GitHub 官方星数历史](https://docs.github.com/en/rest/activity/starring#get-repository-star-history) 最近 7 个已结束日期的获星数之和排序 | 哪些仓库近期获星较多 |
+
+脚本每个仓库只查一次 `GET /repos/{owner}/{repo}/stargazers/history?per_page=2`，取最近两个自然周。每周的 `days` 从星期日开始排列。脚本用运行时的 UTC 日期选取之前的 7 个日期，排除当天，实际日界由 GitHub 决定。比如 12 月 28 日运行，选用 12 月 21 日到 27 日。**七天获星数是逐日计数的合计**，与总星数净变化、百分比增长率和精确到小时的滚动统计均有区别。
+
+**怎样核对结果**
+
+1. 打开终端输出的 `report.md`，确认统计日期、候选数、已核实仓库数和可统计周榜数。
+2. 同目录的 `github.json` 中，`dates` 是从早到晚的 7 个日期。每个仓库的 `daily` 与它逐项对应，合计应等于 `week`。`stars` 是搜索时的总星数。脚本只取星数汇总，不请求加星用户列表。
+3. 缺少日期、周合计异常、网络错误或限流时，已验证的仓库仍可参加总榜，`week` 为 `null` 并附 `history_error`。七天全为零的仓库按零正常统计。单独查榜没有任何可统计周榜项时退出码为 2，仍会写入报告。
+
+**样本与额度**
+
+- 使用四组 [GitHub 搜索](https://docs.github.com/en/rest/search/search#search-repositories) 查询 Agent Skills、Claude UI、Codex 设计及近 30 天新建的 Agent Skills 仓库。每组取总星数最高的 6 个公开仓库，排除 fork 和归档，去重后核实仓库内存在 `SKILL.md`。最多 24 个仓库，样本可能包含跨领域工具或技能合集。星数代表仓库整体热度，不能直接用于判断单个技能的质量。
+- 正常最多 52 次请求，包括 4 次搜索、24 次文件树检查和 24 次历史查询。连接中断等临时故障全程共享 4 次重试，约 240 秒请求预算。遇到明确的额度限制会停止请求，保留已核实的结果。
+- 默认匿名查询。若同一网络频繁查榜触发限流，可等 [GitHub 额度](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) 恢复，或在已登录 GitHub CLI 的机器上自己选择以下命令。程序只通过 `gh api` 读取公开仓库，无需粘贴令牌。不会自动改用已登录的账号。
+
+```sh
+python3 -B scripts/watch.py github --github-cli
+```
+
+`once` 和 `enable` 也接受 `--github-cli`。对 `enable` 使用此选项后，以后的启动巡检都会使用 GitHub CLI。查榜不安装候选，授权安装仍需单独选择 `--install`。
 
 ## 运行一次会得到什么
 
@@ -74,7 +101,7 @@ python3 -B scripts/watch.py github
 
 ## 安装
 
-需要 Python 3.9+、Git、[uv](https://docs.astral.sh/uv/) 和 [Codex CLI](https://developers.openai.com/codex/cli/)。先阅读脚本，再安装到新目录。已有同名目录时请先核对版本。
+如果只想查榜，见 [GitHub 双榜](#github-双榜)。完整的小红书巡检需要 Python 3.9+、Git、[uv](https://docs.astral.sh/uv/) 和 [Codex CLI](https://developers.openai.com/codex/cli/)。先阅读脚本，再安装到新目录。已有同名目录时请先核对版本。
 
 ```sh
 mkdir -p ~/.codex/skills
@@ -110,6 +137,8 @@ python3 -B scripts/watch.py once
 
 | 参数 | 行为 |
 |---|---|
+| `github` | 只读查询 GitHub 总星榜和七天获星榜 |
+| `picks` | 只读预览精选技能和本机重复项 |
 | `doctor` | 检查命令、Codex 登录和任务文件 |
 | `once` | 只读检索一次，保存候选报告 |
 | `once --install` | 检索一次，委托 Codex 审核并安装 |
@@ -148,6 +177,8 @@ launchctl print "gui/$(id -u)/local.xhs-ui-skill-watch"
 
 | 现象 | 处理方式 |
 |---|---|
+| 总榜有数据、增速榜缺项 | 查看报告的“未计入周榜”。先确认已更新到使用 `stargazers/history` 的版本，再检查当天的 GitHub 额度和网络。 |
+| GitHub CLI 请求失败 | 用 `gh auth status` 在本机检查登录状态，或省略 `--github-cli` 使用匿名模式。不要分享认证输出。 |
 | doctor 显示 Agent Reach False | 在终端确认 `command -v agent-reach` 可用。修正 PATH 后重新启用任务。 |
 | Codex login False | 检查 `codex login status`。启动任务依赖 CLI 登录，桌面端已打开不能证明 CLI 已登录。 |
 | NEED_LOGIN 或需要验证 | 在专用浏览器中本人登录或验证，不要把密码、验证码或 Cookie 发给助手。 |
