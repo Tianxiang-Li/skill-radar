@@ -22,8 +22,10 @@ class Tests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
-        for stub in (patch.object(watch, "inventory", return_value=[]),
-                     patch.object(gh, "scan", return_value=dict(at="test", searched=0, errors=0, rows=[]))):
+        for stub in (
+            patch.object(watch, "inventory", return_value=[]),
+            patch.object(gh, "scan", return_value=dict(at="test", searched=0, errors=0, rows=[])),
+        ):
             stub.start()
             self.addCleanup(stub.stop)
 
@@ -32,9 +34,7 @@ class Tests(unittest.TestCase):
         items = [
             {
                 "title": "UI 技能 " + str(n),
-                "url": "https://www.xiaohongshu.com/explore/"
-                + str(n)
-                + "?hidden=example",
+                "url": "https://www.xiaohongshu.com/explore/" + str(n) + "?hidden=example",
                 "text": "demo-tool https://github.com/demo/tool?hidden=example xsec_token=example",
                 "raw": {"likes": n, "collects": "1.2万"},
             }
@@ -50,9 +50,7 @@ class Tests(unittest.TestCase):
 
     def test_live_shape_and_dedup(self):
         note = {
-            "url": "https://www.xiaohongshu.com/explore/"
-            + "a" * 24
-            + "?hidden=example",
+            "url": "https://www.xiaohongshu.com/explore/" + "a" * 24 + "?hidden=example",
             "title": "UI Skill",
             "author": "example",
         }
@@ -72,7 +70,7 @@ class Tests(unittest.TestCase):
             patch.object(collect.time, "sleep"),
         ):
             data = collect.collect()
-            self.assertEqual(calls.call_count, 5)
+            self.assertEqual(calls.call_count, 9)
             self.assertEqual(len(data["notes"]), 1)
             self.assertNotIn("example", json.dumps(data))
             self.assertEqual(next(iter(data["notes"].values()))["saves"], 32)
@@ -98,9 +96,7 @@ class Tests(unittest.TestCase):
             patch.object(watch, "BASE", self.base),
             patch.object(watch, "session", return_value="one") as app,
             patch.object(watch, "ready", return_value=True),
-            patch.object(
-                watch, "collect", return_value={"status": "NEED_LOGIN"}
-            ) as scan,
+            patch.object(watch, "collect", return_value={"status": "NEED_LOGIN"}) as scan,
             patch.object(watch, "audit") as audit,
             patch.object(watch.sp, "run"),
         ):
@@ -122,20 +118,35 @@ class Tests(unittest.TestCase):
             self.assertEqual(watch.run(False, False), 0)
             audit.assert_not_called()
 
-
     def test_curated(self):
-        found = [{"name": "alias", "source": ["NUTLOPE/HALLMARK.git", "skills/hallmark/SKILL.md"]},
-                 {"name": "grilling"}, {"name": "other", "source": ["blader/humanizer", "SKILL.md"]}]
-        self.assertEqual([x["name"] for x in picks.candidates(None, found)], ["impeccable", "diagram-design"])
+        found = [
+            {"name": "alias", "source": ["NUTLOPE/HALLMARK.git", "skills/hallmark/SKILL.md"]},
+            {"name": "grilling"},
+            {"name": "other", "source": ["blader/humanizer", "SKILL.md"]},
+        ]
+        self.assertEqual(
+            [x["name"] for x in picks.candidates(None, found)], ["impeccable", "diagram-design"]
+        )
 
     def test_install_selected_only(self):
-        with patch.object(watch, "BASE", self.base), patch.object(watch, "collect") as collect_notes, patch.object(watch, "audit", return_value="test") as audit:
+        with (
+            patch.object(watch, "BASE", self.base),
+            patch.object(watch, "collect") as collect_notes,
+            patch.object(watch, "audit", return_value="test") as audit,
+        ):
             watch.run(False, False, "picks")
             audit.assert_not_called()
-            watch.run(True, False, "picks", ["humanizer", "humanizer"])
-            work, prompt = audit.call_args.args
-            self.assertEqual([x["name"] for x in json.loads((work / "selected.json").read_text())], ["humanizer"])
-            self.assertIn(b"selected.json", prompt)
+
+            def review(work):
+                (work / "review.json").write_text("[]")
+                return "test"
+
+            audit.side_effect = review
+            watch.run(True, False, "picks", ["hallmark", "hallmark"])
+            work = audit.call_args.args[0]
+            self.assertEqual(
+                [x["name"] for x in json.loads((work / "selected.json").read_text())], ["hallmark"]
+            )
             collect_notes.assert_not_called()
 
     @staticmethod
@@ -147,8 +158,10 @@ class Tests(unittest.TestCase):
         instant = dt.datetime.fromisoformat("2027-01-04T02:00:00+08:00")
         dates = gh.window(instant)
         self.assertEqual((dates[0], dates[-1]), ("2026-12-27", "2027-01-02"))
-        weeks = [self.week("2027-01-03", [400] + [0]*6),
-                 self.week("2026-12-27", [1, 2, 3, 4, 5, 6, 7])]
+        weeks = [
+            self.week("2027-01-03", [400] + [0] * 6),
+            self.week("2026-12-27", [1, 2, 3, 4, 5, 6, 7]),
+        ]
         self.assertEqual(gh.daily_stars(weeks, dates), [1, 2, 3, 4, 5, 6, 7])
 
     def test_daily_aggregation(self):
@@ -156,19 +169,22 @@ class Tests(unittest.TestCase):
         previous = self.week("2026-12-20", [999, 0, 10, 20, 30, 40, 50])
         current = self.week("2026-12-27", [60, 999, 0, 0, 0, 0, 0])
         previous["week"] -= 3600  # UTC Saturday, local Sunday.
-        self.assertEqual(gh.daily_stars([previous, current], dates),
-                         [0, 10, 20, 30, 40, 50, 60])
+        self.assertEqual(gh.daily_stars([previous, current], dates), [0, 10, 20, 30, 40, 50, 60])
         self.assertIsNone(gh.daily_stars([current], dates))
         with self.assertRaises(ValueError):
             gh.daily_stars([current, current], dates)
 
     def test_history_format(self):
         dates = gh.window(dt.datetime(2026, 12, 27, tzinfo=gh.UTC))
-        zero = self.week("2026-12-20", [0]*7)
-        self.assertEqual(gh.daily_stars([zero], dates), [0]*7)
-        for broken in [dict(zero, total=42), dict(zero, days=[0]*6),
-                       dict(zero, days=[-1, 1]+[0]*5), dict(zero, days=[False]*7),
-                       dict(zero, week="not a timestamp")]:
+        zero = self.week("2026-12-20", [0] * 7)
+        self.assertEqual(gh.daily_stars([zero], dates), [0] * 7)
+        for broken in [
+            dict(zero, total=42),
+            dict(zero, days=[0] * 6),
+            dict(zero, days=[-1, 1] + [0] * 5),
+            dict(zero, days=[False] * 7),
+            dict(zero, week="not a timestamp"),
+        ]:
             with self.assertRaises(ValueError):
                 gh.daily_stars([broken], dates)
 
@@ -186,16 +202,23 @@ class Tests(unittest.TestCase):
             paths.append(path)
             if path.startswith("/search"):
                 self.assertIn("is%3Apublic", path)
-                return {"items": [{"full_name": r, "stargazers_count": 4242}
-                                  for r in ("a/b", "A/B", "c/d", "e/f")] + [
-                                      dict(full_name="secret/repo", private=True, stargazers_count=99)]}
+                return {
+                    "items": [
+                        {"full_name": r, "stargazers_count": 4242} for r in ("a/b", "A/B", "c/d", "e/f")
+                    ]
+                    + [dict(full_name="secret/repo", private=True, stargazers_count=99)]
+                }
             if "/git/trees/" in path:
-                return {"tree": [{"type": "blob", "path": "README.md" if "c/d" in path else "x/SKILL.md"}]}
+                return {
+                    "tree": [{"type": "blob", "path": "README.md" if "c/d" in path else "x/SKILL.md"}]
+                }
             self.assertTrue(path.endswith("/stargazers/history?per_page=2"))
             if "e/f" in path:
                 return []
-            return [self.week("2026-12-27", [7, 999, 0, 0, 0, 0, 0]),
-                    self.week("2026-12-20", [888, 1, 2, 3, 4, 5, 6])]
+            return [
+                self.week("2026-12-27", [7, 999, 0, 0, 0, 0, 0]),
+                self.week("2026-12-20", [888, 1, 2, 3, 4, 5, 6]),
+            ]
 
         result = scan_real(request, dt.datetime(2026, 12, 28, tzinfo=gh.UTC))
         self.assertEqual(result["searched"], 3)
@@ -231,6 +254,7 @@ class Tests(unittest.TestCase):
 
     def test_anonymous_gzip(self):
         import io
+
         response = io.BytesIO(gh.gzip.compress(b'{"items":[]}'))
         response.headers = {"Content-Encoding": "gzip"}
         with patch.object(gh.urllib.request, "urlopen", return_value=response) as send:
@@ -257,8 +281,13 @@ class Tests(unittest.TestCase):
             self.assertIn("a/b", (self.base / "GitHub榜单.md").read_text())
 
     def test_read_only_week_appears_even_if_channel_needs_login(self):
-        result = dict(at="test", searched=1, errors=0, dates=["2026-12-21", "2026-12-27"],
-                      rows=[dict(repo="demo/skill", week=1234, stars=7777)])
+        result = dict(
+            at="test",
+            searched=1,
+            errors=0,
+            dates=["2026-12-21", "2026-12-27"],
+            rows=[dict(repo="demo/skill", week=1234, stars=7777)],
+        )
         with patch.object(watch, "BASE", self.base), patch.object(watch, "audit") as audit:
             gh.scan.return_value = result
             with patch.object(watch, "collect", return_value={"status": "NEED_LOGIN"}):
@@ -288,11 +317,12 @@ class Tests(unittest.TestCase):
         def request(path):
             if path.startswith("/search"):
                 group = next(groups)
-                return {"items": [dict(full_name=f"test/{group}-{i}", stargazers_count=10)
-                                  for i in range(6)]}
+                return {
+                    "items": [dict(full_name=f"test/{group}-{i}", stargazers_count=10) for i in range(6)]
+                }
             if "/git/trees/" in path:
                 return {"tree": [dict(type="blob", path="SKILL.md")]}
-            return [self.week("2026-12-20", [0]*7)]
+            return [self.week("2026-12-20", [0] * 7)]
 
         result = scan_real(request, dt.datetime(2026, 12, 27, tzinfo=gh.UTC))
         self.assertEqual(result["requests"], 52)

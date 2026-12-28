@@ -12,20 +12,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+import topics
 
 API = "https://api.github.com"
 HEADERS = {
     "Accept": "application/vnd.github+json",
     "X-GitHub-Api-Version": "2026-03-10",
-    "User-Agent": "xhs-ui-skill-watch",
+    "User-Agent": "skill-radar",
 }
 UTC = dt.timezone.utc
-QUERIES = (
-    "topic:agent-skills",
-    "topic:claude-skills UI",
-    '"codex" "skills" design in:name,description',
-)
-# Four searches, then one tree and one history per repository, plus four retries.
+# Make room for search, repository trees, history, direct note links and retries.
 MAX_REQUESTS = 56
 TIME_BUDGET = 240
 MAX_BYTES = 32 * 1024 * 1024
@@ -74,9 +70,14 @@ def daily_stars(weeks, dates):
     values = {}
     for week in weeks:
         stamp, days = week["week"], week["days"]
-        if (type(stamp) is not int or not isinstance(days, list) or len(days) != 7
-                or any(type(n) is not int or n < 0 for n in days)
-                or type(week["total"]) is not int or sum(days) != week["total"]):
+        if (
+            type(stamp) is not int
+            or not isinstance(days, list)
+            or len(days) != 7
+            or any(type(n) is not int or n < 0 for n in days)
+            or type(week["total"]) is not int
+            or sum(days) != week["total"]
+        ):
             raise ValueError("invalid week")
         # GitHub does not guarantee UTC boundaries. Anchor the first bin to
         # the Sunday labelled by this week, including offsets across midnight.
@@ -94,7 +95,7 @@ def daily_stars(weeks, dates):
     return [values[day] for day in dates]
 
 
-def scan(request=get, now=None):
+def scan(request=get, now=None, keys=topics.ALL, linked=()):
     now = (now or dt.datetime.now(UTC)).astimezone(UTC)
     dates = window(now)
     deadline = time.monotonic() + TIME_BUDGET
@@ -118,10 +119,14 @@ def scan(request=get, now=None):
                 return request(path), None
             except urllib.error.HTTPError as exc:
                 headers = exc.headers or {}
-                if exc.code in (401, 429) or (exc.code == 403 and (
-                    headers.get("X-RateLimit-Remaining") == "0"
-                    or headers.get("Retry-After") or request is get_cli
-                )):
+                if exc.code in (401, 429) or (
+                    exc.code == 403
+                    and (
+                        headers.get("X-RateLimit-Remaining") == "0"
+                        or headers.get("Retry-After")
+                        or request is get_cli
+                    )
+                ):
                     stopped = f"GitHub HTTP {exc.code}，请检查授权或限流"
                     return None, stopped
                 if exc.code < 500:
@@ -129,49 +134,115 @@ def scan(request=get, now=None):
             except FileNotFoundError:
                 stopped = "找不到 GitHub CLI"
                 return None, stopped
-            except (OSError, EOFError, http.client.HTTPException, subprocess.TimeoutExpired,
-                    zlib.error, ValueError):
+            except (
+                OSError,
+                EOFError,
+                http.client.HTTPException,
+                subprocess.TimeoutExpired,
+                zlib.error,
+                ValueError,
+            ):
                 pass
             if retries >= 4:
                 return None, "请求失败或响应不完整"
             retries += 1
             time.sleep(0.5)
 
-    queries = (*QUERIES, f"topic:agent-skills created:>={now.date() - dt.timedelta(days=30)}")
-    found, checked = {}, []
+    queries = topics.github_queries(keys, now.date() - dt.timedelta(days=30))
+    linked = [
+        n
+        for n in dict.fromkeys(linked)
+        if re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", n) and n.split("/")[-1] not in (".", "..")
+    ][:4]
+    budget = (MAX_REQUESTS - 4 - len(queries) - len(linked)) // 2
+    found, checked, meta = {}, [], {}
+
+    def include(item):
+        name = item.get("full_name") if isinstance(item, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", name):
+            return
+        if name.split("/")[-1] in (".", "..") or any(
+            item.get(k) for k in ("private", "archived", "fork")
+        ):
+            return
+        stars = item.get("stargazers_count")
+        if type(stars) is not int or stars < 0:
+            return
+        found.setdefault(name.lower(), (name, stars))
+        license_id = (item.get("license") or {}).get("spdx_id")
+        meta[name] = (str(item.get("description") or "")[:500], license_id)
+
+    for repo in linked:
+        item, error = fetch("/repos/" + repo)
+        if error:
+            failed(error)
+        else:
+            include(item)
+    batches = []
     for query in queries:
-        params = urllib.parse.urlencode(dict(
-            q=query + " is:public fork:false archived:false", sort="stars", order="desc", per_page=6
-        ))
+        params = urllib.parse.urlencode(
+            dict(
+                q=query + " is:public fork:false archived:false", sort="stars", order="desc", per_page=6
+            )
+        )
         data, error = fetch("/search/repositories?" + params)
         if error or not isinstance(data, dict) or not isinstance(data.get("items"), list):
             failed(error or "搜索响应不完整")
             continue
         if data.get("incomplete_results"):
             failed("GitHub 搜索未完成")
-        for item in data["items"][:6]:
-            name = item.get("full_name") if isinstance(item, dict) else None
-            if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", name):
-                continue
-            if any(part in (".", "..") for part in name.split("/")):
-                continue
-            if item.get("private") or item.get("archived") or item.get("fork"):
-                continue
-            stars = item.get("stargazers_count")
-            if type(stars) is int and stars >= 0:
-                found.setdefault(name.lower(), (name, stars))
+        batches.append(data["items"][:6])
+    # Round-robin so a busy category cannot consume the entire request budget.
+    for index in range(6):
+        for batch in batches:
+            if index < len(batch) and len(found) < budget:
+                include(batch[index])
 
     for repo, stars in found.values():
         tree, error = fetch(f"/repos/{repo}/git/trees/HEAD?recursive=1")
         if error or not isinstance(tree, dict) or not isinstance(tree.get("tree"), list):
             failed(error or "仓库文件树不可用")
             continue
-        if not any(isinstance(x, dict) and x.get("type") == "blob"
-                   and str(x.get("path")).split("/")[-1] == "SKILL.md" for x in tree["tree"]):
+        files = [
+            x["path"]
+            for x in tree["tree"]
+            if isinstance(x, dict)
+            and x.get("type") == "blob"
+            and x.get("mode") not in ("120000", "160000")
+            and isinstance(x.get("path"), str)
+            and x["path"].split("/")[-1] == "SKILL.md"
+            and not any(
+                v in ("", ".", "..", ".git", "node_modules", ".venv") for v in x["path"].split("/")
+            )
+            and all(c.isprintable() for c in x["path"])
+            and "\\" not in x["path"]
+        ]
+        if not files:
             if tree.get("truncated"):
                 failed("仓库文件树被截断")
             continue
-        row = dict(repo=repo, stars=stars, week=None)
+        desc, license_id = meta[repo]
+        # Many projects publish the exact same SKILL.md at root and in a plugin.
+        # Keep evidence from every alias, preferring the shortest equivalent path.
+        blobs = {x.get("path"): x.get("sha") for x in tree["tree"] if isinstance(x, dict)}
+        grouped = {}
+        for f in sorted(files, key=lambda name: (name.count("/"), len(name), name)):
+            grouped.setdefault(blobs.get(f) or f, []).append(f.rpartition("/")[0] or ".")
+        folders = [aliases[0] for aliases in grouped.values()]
+        related = [a[0] for a in grouped.values() if topics.matches(" ".join(a), keys)]
+        tags = topics.matches(" ".join([repo, desc] + [p for a in grouped.values() for p in a]), keys)
+        if not tags and set(keys) != set(topics.ALL):
+            continue
+        row = dict(
+            repo=repo,
+            stars=stars,
+            week=None,
+            license=license_id,
+            categories=tags,
+            paths=(related or folders)[:80],
+            path_count=len(folders),
+            mirror_count=len(files) - len(folders),
+        )
         checked.append(row)
         # At most two calendar weeks intersect the seven requested labels.
         history, error = fetch(f"/repos/{repo}/stargazers/history?per_page=2")
@@ -188,16 +259,26 @@ def scan(request=get, now=None):
             row["history_error"] = error
             failed(error)
 
-    return dict(at=now.isoformat(), dates=dates, queries=queries, searched=len(found),
-                requests=calls, retries=retries, errors=sum(failures.values()),
-                failures=failures, rows=checked)
+    return dict(
+        at=now.isoformat(),
+        dates=dates,
+        queries=queries,
+        searched=len(found),
+        requests=calls,
+        retries=retries,
+        errors=sum(failures.values()),
+        failures=failures,
+        rows=checked,
+    )
 
 
 def render(data):
     rows = data["rows"]
     valid = [x for x in rows if x["week"] is not None]
     lines = [
-        "## GitHub 技能仓库抽样", "", data["at"],
+        "## GitHub 技能仓库抽样",
+        "",
+        data["at"],
         f"候选 {data['searched']}，确认有 SKILL.md 的仓库 {len(rows)}，增速可统计 {len(valid)}。",
     ]
     dates = data.get("dates")
@@ -210,8 +291,11 @@ def render(data):
             lines.append(f"- [{repo}](https://github.com/{repo}) · {item[key]:,} ★")
         if not sample:
             lines.append("暂无可核实数据。")
-    lines += ["", "周榜按 GitHub 官方历史接口的逐日获星数求和。日期按 UTC 选取，"
-              "日界以 GitHub 为准。获星数不等于净增长。"]
+    lines += [
+        "",
+        "周榜按 GitHub 官方历史接口的逐日获星数求和。日期按 UTC 选取，"
+        "日界以 GitHub 为准。获星数不等于净增长。",
+    ]
     missing = [x for x in rows if x["week"] is None]
     if missing:
         lines.extend(["", "### 未计入周榜", ""])

@@ -13,3 +13,8 @@
 !scripts/test_watch.py
 !scripts/github_rank.py
 !scripts/picks.py
+
+!scripts/topics.py
+!scripts/radar.py
+!scripts/install.py
+!scripts/test_radar.py

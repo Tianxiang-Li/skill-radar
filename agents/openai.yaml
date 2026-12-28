@@ -1,4 +1,4 @@
 interface:
-  display_name: "小红书 UI 技能巡检"
-  short_description: "从小红书发现免费 UI 工具和技能，按仓库去重、验证依赖并生成报告"
-  default_prompt: "使用 $xhs-ui-skill-watch 检查本机环境，并只读巡检小红书热门 UI 技能和免费工具。"
+  display_name: "Skill Radar · 技能雷达"
+  short_description: "按兴趣结合小红书和 GitHub 双榜发现技能，去重并按需安装测试"
+  default_prompt: "用 $skill-radar 列出兴趣分类，让我选好后只读查看小红书热度、GitHub 双榜和本机查重结果。"

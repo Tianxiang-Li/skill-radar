@@ -1,199 +1,130 @@
-# 小红书 UI 技能巡检
+# Skill Radar · 技能雷达
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-206944.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**想知道小红书推荐的 UI 技能里，哪些值得装、哪些电脑上已经有了？** 这个 macOS 版 Codex Skill 会读取相关推荐笔记，按点赞和收藏整理候选。你可以只看清单，也可以让 Codex 核对 GitHub 来源、排除重复项、检查依赖并安装免费项目。
+**选好你感兴趣的方向，让 Codex 帮你找技能、查重复、补依赖、做测试。** 技能雷达从小红书笔记发现真实使用场景，再对照 GitHub 仓库的总星数和近 7 天获星数。你可以先看报告，确认后只装符合条件的免费技能。
 
-[GitHub 双榜](#github-双榜) · [首次安装](#安装) · [查看报告示例](#运行一次会得到什么) · [开启自动巡检](#每次启动时运行) · [排查问题](#常见问题)
+适用于 macOS 上的 Codex。项目原名 `xhs-ui-skill-watch`。已有用户请先看[旧版迁移](#旧版迁移)。
 
-## 不登录小红书也能用
+## 1. 安装并试跑
 
-先按下方[安装步骤](#安装)克隆仓库，进入技能目录。查看精选清单或 GitHub 榜单只需要 Python 3.9+。安装模式另需已登录的 Codex CLI，会消耗 Codex 额度。
-
-### 精选技能
-
-在 Codex 中说「用 $xhs-ui-skill-watch 给我看精选清单，只安装我还没有的 Hallmark 和 Diagram Design，检查依赖并测试」。也可以在终端选择。
-
-```sh
-python3 -B scripts/watch.py picks
-python3 -B scripts/watch.py picks --only hallmark diagram-design --install
-```
-
-| 名称 | 用处 | 免费许可与检查 |
-|---|---|---|
-| [impeccable](https://github.com/pbakaus/impeccable) | 审查现有页面 | Apache-2.0，核验本机引擎并离线检查，不注册钩子 |
-| [hallmark](https://github.com/Nutlope/hallmark) | 设计新页面 | MIT，检查参考文件和渲染，照片另核许可 |
-| [diagram-design](https://github.com/cathrynlavery/diagram-design) | 架构图和流程图 | MIT，检查布局和 PNG、PDF 导出 |
-| [grill-me](https://github.com/mattpocock/skills) | 通过追问厘清需求 | MIT，检查实际入口 grilling，已有同功能插件时跳过 |
-| [humanizer](https://github.com/blader/humanizer) | 润色英文文案 | MIT，用示例检查是否保留事实与数字 |
-
-`picks --install` 会把全部五项交给 Codex 逐项审核，只有满足免费、去重、安全和依赖条件的项目才会安装。可用 `--only` 限定范围。精选属于维护者推荐，不计入小红书或 GitHub 热度。查看 `~/.local/share/xhs-ui-skill-watch/精选报告.md` 了解跳过原因。
-
-### GitHub 双榜
-
-只查榜时，安装 Git 和 Python 3.9+ 后即可运行。无需小红书、Agent Reach、Codex 登录或 GitHub 令牌。首次使用可以在终端执行以下命令。
+需要 Git 和 Python 3.9+。在终端执行以下命令。第一次可以只查 GitHub，默认匿名读取公开数据，不需要登录小红书。
 
 ```sh
 mkdir -p ~/.codex/skills
-git clone --depth 1 https://github.com/Tianxiang-Li/xhs-ui-skill-watch.git ~/.codex/skills/xhs-ui-skill-watch
-cd ~/.codex/skills/xhs-ui-skill-watch
-python3 -B scripts/watch.py github
+git clone --depth 1 https://github.com/Tianxiang-Li/skill-radar.git ~/.codex/skills/skill-radar
+cd ~/.codex/skills/skill-radar
+python3 -B scripts/watch.py categories
+python3 -B scripts/watch.py github --categories writing dev
 ```
 
-已有 Git 安装且没有本地修改时，在仓库目录运行 `git pull --ff-only` 后重新查榜。单独查榜只读。终端会显示两份前五名单和当轮报告路径。最新榜单在 `~/.local/share/xhs-ui-skill-watch/GitHub榜单.md`。常规巡检、启动巡检也会把双榜附在各自的报告里。
+安装后在 Codex 新对话里试试这句话。
 
-**两个榜单怎么读**
+> 用 $skill-radar 给我看分类。我对写作、编程和数据研究感兴趣，帮我保存。先看 GitHub 双榜，不安装。
 
-| 榜单 | 统计方式 | 适合了解 |
+已经安装过时，在该目录确认没有本地改动后运行 `git pull --ff-only`。下文命令均在此目录运行。
+
+## 2. 选择兴趣
+
+| 代码 | 方向 | 常见需求 |
 |---|---|---|
-| 总星榜 | 按搜索返回的仓库 Star 总数排序 | 哪些仓库长期受到关注 |
-| 增速榜 | 按 [GitHub 官方星数历史](https://docs.github.com/en/rest/activity/starring#get-repository-star-history) 最近 7 个已结束日期的获星数之和排序 | 哪些仓库近期获星较多 |
-
-脚本每个仓库只查一次 `GET /repos/{owner}/{repo}/stargazers/history?per_page=2`，取最近两个自然周。每周的 `days` 从星期日开始排列。脚本用运行时的 UTC 日期选取之前的 7 个日期，排除当天，实际日界由 GitHub 决定。比如 12 月 28 日运行，选用 12 月 21 日到 27 日。**七天获星数是逐日计数的合计**，与总星数净变化、百分比增长率和精确到小时的滚动统计均有区别。
-
-**怎样核对结果**
-
-1. 打开终端输出的 `report.md`，确认统计日期、候选数、已核实仓库数和可统计周榜数。
-2. 同目录的 `github.json` 中，`dates` 是从早到晚的 7 个日期。每个仓库的 `daily` 与它逐项对应，合计应等于 `week`。`stars` 是搜索时的总星数。脚本只取星数汇总，不请求加星用户列表。
-3. 缺少日期、周合计异常、网络错误或限流时，已验证的仓库仍可参加总榜，`week` 为 `null` 并附 `history_error`。七天全为零的仓库按零正常统计。单独查榜没有任何可统计周榜项时退出码为 2，仍会写入报告。
-
-**样本与额度**
-
-- 使用四组 [GitHub 搜索](https://docs.github.com/en/rest/search/search#search-repositories) 查询 Agent Skills、Claude UI、Codex 设计及近 30 天新建的 Agent Skills 仓库。每组取总星数最高的 6 个公开仓库，排除 fork 和归档，去重后核实仓库内存在 `SKILL.md`。最多 24 个仓库，样本可能包含跨领域工具或技能合集。星数代表仓库整体热度，不能直接用于判断单个技能的质量。
-- 正常最多 52 次请求，包括 4 次搜索、24 次文件树检查和 24 次历史查询。连接中断等临时故障全程共享 4 次重试，约 240 秒请求预算。遇到明确的额度限制会停止请求，保留已核实的结果。
-- 默认匿名查询。若同一网络频繁查榜触发限流，可等 [GitHub 额度](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) 恢复，或在已登录 GitHub CLI 的机器上自己选择以下命令。程序只通过 `gh api` 读取公开仓库，无需粘贴令牌。不会自动改用已登录的账号。
+| design | UI 设计 | 页面布局、交互、视觉审查 |
+| dev | 编程开发 | 调试、测试、代码审查 |
+| office | 办公文档 | 幻灯片、表格、PDF |
+| media | 视频动效 | 剪辑、动画、字幕 |
+| writing | 写作创作 | 写作、编辑、文案润色 |
+| data | 数据研究 | 数据分析、调研、文献 |
+| automation | 自动化效率 | 工作流、批处理、效率工具 |
+| career | 求职成长 | 简历、面试、职业发展 |
 
 ```sh
-python3 -B scripts/watch.py github --github-cli
-```
-
-`once` 和 `enable` 也接受 `--github-cli`。对 `enable` 使用此选项后，以后的启动巡检都会使用 GitHub CLI。查榜不安装候选，授权安装仍需单独选择 `--install`。
-
-## 运行一次会得到什么
-
-下面是虚构数据，展示如何读报告。每轮的笔记、热度和安装结果都会变化。
-
-**只读模式**会列出按互动量排序的笔记。它不会下载候选工具。要看每篇笔记提到的技能名，可以让 Codex 读取该轮目录的 `notes.json` 并整理 `mentions` 和正文摘要。自动提取可能漏掉仅出现在图片、视频或不含连字符的名称。
-
-| 笔记示例 | 点赞 | 收藏 |
-|---|---:|---:|
-| 如何给仪表盘选配色 | 680 | 920 |
-| 设计师的界面自检工具 | 430 | 570 |
-
-**授权安装模式**会进一步给出逐项判断。以下是示例摘要。
-
-| 候选示例 | 结果 | 原因 |
-|---|---|---|
-| palette-demo | 已安装 | 来源和许可证明确，离线配色测试通过 |
-| layout-demo | 跳过 | 名称不同，但与已有技能来自相同仓库及子目录 |
-| export-demo | 暂缓 | 核心导出功能要求付费 |
-
-终端会打印本轮报告路径。在访达按 `⌘⇧G`，输入 `~/.local/share/xhs-ui-skill-watch/`，打开 **最新报告.md**。失败时也请看报告，渠道异常时不会继续安装。
-
-## 直接对 Codex 说
-
-安装本技能后，在新对话中任选一句。第一次建议先用只读模式。
-
-> 用 $xhs-ui-skill-watch 帮我配置 Agent Reach。我来登录小红书。先只读跑一轮，把技能名、来源笔记、点赞和收藏整理成表格。
-
-> 用 $xhs-ui-skill-watch 本次审核并安装值得补充的免费 UI 技能和工具。按 GitHub 仓库和子目录去重，列出依赖检查和测试结果。
-
-> 用 $xhs-ui-skill-watch 开启每次启动时的只读巡检，保留历史报告。
-
-
-## 安装
-
-如果只想查榜，见 [GitHub 双榜](#github-双榜)。完整的小红书巡检需要 Python 3.9+、Git、[uv](https://docs.astral.sh/uv/) 和 [Codex CLI](https://developers.openai.com/codex/cli/)。先阅读脚本，再安装到新目录。已有同名目录时请先核对版本。
-
-```sh
-mkdir -p ~/.codex/skills
-git clone --depth 1 https://github.com/Tianxiang-Li/xhs-ui-skill-watch.git ~/.codex/skills/xhs-ui-skill-watch
-cd ~/.codex/skills/xhs-ui-skill-watch
-codex login status
+python3 -B scripts/watch.py configure --categories writing dev
 python3 -B scripts/watch.py doctor
+python3 -B scripts/watch.py github --categories 求职成长
 ```
 
-如果尚未登录，运行 `codex login`。如已有可用的 Agent Reach，可以跳过以下安装步骤。[官方安装指南](https://github.com/Panniantong/Agent-Reach/blob/main/docs/install.md) 指定从 GitHub Release 获取，PyPI 上的同名包属于其他项目。setup 会配置本机环境，运行前请检查官方说明。
+第一条长期保存，最后一条只改变这一次。支持空格分隔、多选、表内中文全名及 `all`。没选时只读预览覆盖全部。自动安装和启动巡检要先明确选择范围。
+
+## 3. 接入小红书
+
+只查 GitHub 或使用精选清单可跳过本节。完整巡检需要 [Agent Reach](https://github.com/Panniantong/Agent-Reach) 的小红书渠道。若已配置，直接做最后一步自检。新用户先安装 [uv](https://docs.astral.sh/uv/)，阅读[上游安装说明](https://github.com/Panniantong/Agent-Reach/blob/main/docs/install.md)后再安装和配置。渠道可能会准备浏览器依赖或使用本机已有的登录状态。
 
 ```sh
 uv tool install https://github.com/Panniantong/Agent-Reach/releases/latest/download/agent-reach.zip
 export PATH="$HOME/.local/bin:$PATH"
 agent-reach setup
-```
-
-添加渠道会准备浏览器依赖，可能复用现有登录。需要登录时在专用窗口内本人操作，无需将凭据交给助手。
-
-```sh
 agent-reach add xiaohongshu
 agent-reach login xiaohongshu
-# 在窗口完成登录后执行
 agent-reach check xiaohongshu --text
-python3 -B scripts/watch.py once
 ```
 
-也可在 Codex 新对话中输入「用 $xhs-ui-skill-watch 只读巡检小红书 UI 技能」。安装本仓库不会自动启用后台任务。
+请本人在专用窗口登录。不要把密码、验证码、令牌或 Cookie 发给助手。仅在允许的范围使用渠道。遇到验证、限流、空结果或渠道故障，本轮不自动安装，已获得的 GitHub 数据会保留。
 
-## 选择运行方式
+## 4. 从发现到安装
 
-在仓库根目录运行 `python3 -B scripts/watch.py`，并从下表选择参数。
-
-| 参数 | 行为 |
+| 想做什么 | 命令 |
 |---|---|
-| `github` | 只读查询 GitHub 总星榜和七天获星榜 |
-| `picks` | 只读预览精选技能和本机重复项 |
-| `doctor` | 检查命令、Codex 登录和任务文件 |
-| `once` | 只读检索一次，保存候选报告 |
-| `once --install` | 检索一次，委托 Codex 审核并安装 |
-| `enable` | 以后启动时只读检索 |
-| `enable --install` | 以后启动时允许自动审核并安装 |
-| `disable` | 注销本任务，保留安装内容和历史记录 |
+| 按已保存的兴趣查看综合报告 | `python3 -B scripts/watch.py once` |
+| 只读看 GitHub 双榜 | `python3 -B scripts/watch.py github` |
+| 已登录 gh 时主动选用 GitHub CLI 公开查询 | `python3 -B scripts/watch.py github --github-cli` |
+| 授权本轮审核第一个符合初筛条件的仓库 | `python3 -B scripts/watch.py once --install --limit 1` |
+| 查看独立精选 | `python3 -B scripts/watch.py picks --categories all` |
+| 只审核安装指定精选 | `python3 -B scripts/watch.py picks --categories writing --only humanizer --install` |
 
-启动任务使用用户级 LaunchAgent，每 60 秒检测一次桌面应用进程。优先识别独立 Codex，兼容集成 Codex 的 ChatGPT 桌面应用。启用时登记当前进程，从下次完整启动且 CLI 已登录后运行。同一进程内切换窗口、重开对话或重新登录不会重复执行。运行锁避免并发。更换模式前先 disable，再选择一个 enable 命令。移动或移除仓库前也请先停用。
+配置好小红书后，可以在 Codex 中分两步操作。
 
-## 筛选与验证
+> 用 $skill-radar 只看我选过的方向，合并小红书热度和 GitHub 两个榜。列出值得补充的技能、哪些与本机重复，先别装。
 
-四组关键词各取最多 20 条，按笔记 ID 去重并预选最多 10 篇正文，按可见点赞和收藏排序。结果只代表检索样本。登录失效或渠道受限会停止，不自动切换账号。
+> 用 $skill-radar 这次最多审核两个免费技能。来源或许可不确定就跳过，检查依赖并试用后再装，最后给我报告。
 
-安装模式需要支持 `--approve-for-me` 的 Codex CLI。审核使用现有账号额度，具体费用取决于账号方案。只选不要求付费、绑卡或试用的工具。小红书常规巡检每轮上限为 3 个技能、2 个独立工具。单独运行 picks 只审核指定的精选项。以 GitHub 仓库及子路径、名称、文件和正文摘要、安装记录及功能比对重复项。参考 [审核任务](scripts/task.md)。筛选、依赖检查和安装由模型执行，受网络与审批限制，不能保证每次都有新增项目或发现所有风险。
+**费用和授权。** 普通候选的审核使用 [Codex CLI](https://developers.openai.com/codex/cli/)，需要 `codex login`，会用到 Codex 额度。用 `codex exec --help` 确认支持 `--approve-for-me`。此模式会在工作目录运行自动审批的审核任务，先阅读[审核说明](scripts/task.md)。不想启动安装就省略 `--install`。仅推荐核心功能不需要付费、绑卡或付费 API 的技能。第三方服务、网络、模型使用可能另有成本。
 
-## 隐私和报告
+### 筛选方法
 
-- 报告在 `~/.local/share/xhs-ui-skill-watch/最新报告.md`，历史在同目录的 `runs/`。后台任务会尝试显示 macOS 通知。
-- 搜索登录由 Agent Reach 管理。程序仅保留筛选后的公开链接、互动量、正文摘要和本轮作者分组。读取单篇时渠道工具会短暂使用带参数的原链接，报告中的笔记链接去除查询参数。
-- 安装模式会让 Codex 读取候选摘要和本地技能清单，相关数据可能由配置的模型服务处理。不要公开运行目录、原始搜索响应、终端日志或浏览器配置。脚本不自动发布报告。
-- 离线自测运行 `python3 -B scripts/test_watch.py`。测试数据为虚构样例，测试不会登录、安装工具或注册定时任务。
+1. **找候选。** 每个所选方向查询一次小红书，合并重复笔记后最多读 10 条详情。按赞和收藏之和统计，同个仓库同一作者只计最高的一篇，缺正文或缺任一互动数不计分。笔记里的原仓库链接、已知别名与唯一匹配的名称可用于关联，最多优先核查 4 个直接来源。仅在图片里出现的名字可能漏掉。
+2. **看两份榜。** GitHub 按分类查询公开仓库，排除 fork 和归档，确认存在 `SKILL.md`。每组最多 6 个结果，轮流取样。总星榜用查询时的星数，增速榜用 [GitHub 官方历史接口](https://docs.github.com/en/rest/activity/starring#get-repository-star-history) 最近 7 个已结束日期的获星数之和。按 UTC 选取日期，实际日界以 GitHub 为准。它不代表净增量或增长百分比。缺日期、周合计异常时保留总榜、缺席周榜。榜单只覆盖抽样仓库，星数属于整个仓库。
+3. **排审核顺序。** 小红书赞藏占 40 分、总星数和七天获星各 30 分。每项按 `权重 × log(1 + 数值) / log(1 + 本轮该项最大值)` 计分。全零或缺失时该项不得分。分数用于排队，不能证明质量、安全性或免费资格。
+4. **查重。** 对照本机技能、插件、GitHub 仓库与子目录。识别同名、别名、相同正文和历史安装标记。一个仓库可以有多个用途不同的子技能。来源或功能不明确时保守跳过。
+5. **审核后安装。** 默认最多审核 3 个仓库，`--limit` 可设 1 到 3，每个仓库最多一个技能。未识别的许可证留待人工核查。Codex 在本轮目录里检查固定版本、依赖和脚本，隔离补依赖并用合成任务试运行。无法随技能迁移的依赖、测试失败、需要额外权限等情况都会跳过。程序还会核验审核记录、入口、指纹、许可文件和安装副本，拒绝链接、额外入口和覆盖已有目录。模型审核有局限，建议先查看来源和只读报告。
 
-## 每次启动时运行
+**独立精选** 包括 Impeccable、Hallmark、Diagram Design、Grill Me 和 Humanizer。精选不产生额外热度。Humanizer 有[固定的纯文本版本](https://github.com/blader/humanizer/tree/bff6e07d4865aec6260a0e60e04fce6c420db92a)，在命中候选时可直接核对上游入口及许可的 SHA-256，无需启动模型审核。该路径测试指令入口和安装副本可读性，未评分实际润色效果。其他候选使用通用审核流程。
 
-进入安装目录，按需要选择一种模式。只读巡检用以下命令。
+## 5. 阅读报告
+
+在访达按 `⌘⇧G`，输入 `~/.local/share/skill-radar/`。综合报告是 `最新报告.md`，独立查榜和精选分别写入 `GitHub榜单.md`、`精选报告.md`。每轮目录在 `runs/`。运行成功也可能没有任何新增。下表示例使用虚构项目。
+
+| 候选 | 结果 | 依据 |
+|---|---|---|
+| prose-demo | 已安装 | 许可明确、依赖已确认、合成样例通过 |
+| outline-demo | 跳过 | 仓库和子目录与已装项相同 |
+| sketch-demo | 暂缓 | 无法核实免费条件 |
+
+`github.json` 可核对查询、日期、逐日获星和错误。`candidates.json` 记录具体得分。`installed.json` 只记录已落盘的技能。安装位置为 `~/.codex/skills/<技能名>`。本地报告可能包含笔记摘要和本地路径，请勿原样公开。项目不会主动给小红书发帖。Codex 审核会处理本机清单及候选资料，使用前请确认自己的数据设置。
+
+## 6. 可选的启动巡检
+
+保存兴趣后，**只选择一种**模式。注册时会跳过当前会话。macOS 的 LaunchAgent 每 60 秒检查一次应用进程，检测到新的 Codex 或兼容的 ChatGPT 桌面会话且 Codex CLI 已登录时才执行一轮。普通查榜和手动巡检不会注册启动任务。
 
 ```sh
-cd ~/.codex/skills/xhs-ui-skill-watch
+# 每次启动只读
 python3 -B scripts/watch.py enable
-launchctl print "gui/$(id -u)/local.xhs-ui-skill-watch"
+# 或授权今后每次启动审核并安装，最多 1 个仓库
+python3 -B scripts/watch.py enable --install --limit 1
 ```
 
-如需允许每次启动都审核并安装，将上面的 `enable` 改成 `enable --install`。已有任务时先运行 `python3 -B scripts/watch.py disable` 再切换。启用时登记当前会话，下次完全退出并重新打开应用后才会运行。任务显示 `not running` 可能只是检测完毕正在等待下一分钟，可结合 `runs` 和 `last exit code` 判断。
+修改兴趣用 `configure`，下次启动生效。切换模式先运行 `python3 -B scripts/watch.py disable`。停用保留报告、配置和已装技能。`--github-cli` 可用于 github、picks、once 和 enable，开启后相应任务通过本机 gh 读取公开仓库。
 
-## 常见问题
+## 旧版迁移
 
-| 现象 | 处理方式 |
-|---|---|
-| 总榜有数据、增速榜缺项 | 查看报告的“未计入周榜”。先确认已更新到使用 `stargazers/history` 的版本，再检查当天的 GitHub 额度和网络。 |
-| GitHub CLI 请求失败 | 用 `gh auth status` 在本机检查登录状态，或省略 `--github-cli` 使用匿名模式。不要分享认证输出。 |
-| doctor 显示 Agent Reach False | 在终端确认 `command -v agent-reach` 可用。修正 PATH 后重新启用任务。 |
-| Codex login False | 检查 `codex login status`。启动任务依赖 CLI 登录，桌面端已打开不能证明 CLI 已登录。 |
-| NEED_LOGIN 或需要验证 | 在专用浏览器中本人登录或验证，不要把密码、验证码或 Cookie 发给助手。 |
-| UPSTREAM_BROKEN 或没有笔记 | 运行一次 `agent-reach check xiaohongshu --text`。如仍异常，保留报告，等服务恢复再试。限流期间不要反复请求。 |
-| 端口被其他浏览器占用 | 仅在新环境用 `agent-reach configure browser-port 19292` 选择空闲端口，然后重新添加渠道。请勿关闭其他任务使用的浏览器。 |
-| OpenCLI Bridge 版本冲突 | 另一个环境可能共享了桥接服务。单改浏览器端口无法解决版本冲突。优先使用兼容版本或独立系统用户，避免重启别人的服务。 |
-| 已有巡检任务 | 程序会拒绝重复注册。先核实旧任务用途，不要直接删除同名配置。 |
-| 没有新安装 | 查看报告中的重复、授权、依赖和来源判断。审核可能合理地跳过全部候选。 |
+仓库已从 `xhs-ui-skill-watch` 更名。新版用独立的配置、报告目录和 `local.skill-radar` 任务名。建议先在新目录安装并手动试跑。已有旧任务时新版本拒绝重复注册。确认迁移时再用旧版原目录的 `python3 -B scripts/watch.py disable` 停用其任务，旧的自建任务请按原有方式管理。确认无冲突后再启用新版。不要覆盖旧配置或直接删除旧任务。
 
-离线验证可运行 `python3 -B scripts/test_watch.py`。它不能证明小红书当前在线、账号有效或某个第三方项目一定可以安装。
+## 故障排查
 
-## 开源许可
+- **小红书异常**　运行 `agent-reach check xiaohongshu --text`，按返回状态处理。遇到 `UPSTREAM_BROKEN` 可单独查 GitHub 或查看精选，等待渠道恢复。
+- **GitHub 缺项**　查榜有 56 次请求上限和约 240 秒时间预算。匿名额度取决于当前网络，限流后请等待恢复，或明确选用已登录的 gh。不要把认证输出粘贴到公开问题中。
+- **没有安装**　先看分类、许可、重复原因和本轮上限，再检查 CLI 登录、依赖和 `installed.json`。环境中断时不要把审核意见当作安装成功。
+- **离线回归**　运行 `python3 -B -m unittest discover -s scripts`。测试使用临时目录和模拟数据，不访问真实账号，不注册系统服务。
 
-本项目采用 [MIT 许可证](LICENSE)。你可以使用、修改、分发本仓库的代码，也可以用于商业项目。复制代码或分发其重要部分时，请保留原版权声明和许可声明。
+## 许可
 
-巡检发现的第三方技能、工具和素材各自适用其原有许可。商用前请核对对应项目的许可证。
+本工具按 [MIT](LICENSE) 开源，可商用、修改和分发，复制或分发时须保留原版权及许可声明。第三方技能和素材分别适用原项目许可证。
