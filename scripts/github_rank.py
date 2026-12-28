@@ -1,7 +1,9 @@
 """Rank public skill repositories using GitHub's aggregate star history."""
 
+import base64
 import datetime as dt
 import gzip
+import hashlib
 import http.client
 import io
 import json
@@ -13,6 +15,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
+import purpose
 import topics
 
 API = "https://api.github.com"
@@ -199,6 +202,28 @@ def scan(request=get, now=None, keys=topics.ALL, linked=()):
             if index < len(batch) and len(found) < budget:
                 include(batch[index])
 
+    details = {}
+
+    def lookup(blob):
+        if blob in details:
+            return details[blob]
+        if len(details) >= 4 or not re.fullmatch(r"[0-9a-f]{40}", blob):
+            return ""
+        details[blob] = ""
+        raw, err = fetch(f"/repos/{repo}/git/blobs/{blob}")
+        if err or not isinstance(raw, dict) or raw.get("encoding") != "base64":
+            return ""
+        try:
+            body = base64.b64decode(raw["content"])
+            if (
+                len(body) <= 512000
+                and hashlib.sha1(b"blob " + str(len(body)).encode() + b"\0" + body).hexdigest() == blob
+            ):
+                details[blob] = purpose.description(body.decode())
+        except (ValueError, KeyError, TypeError):
+            pass
+        return details[blob]
+
     for repo, stars in found.values():
         tree, error = fetch(f"/repos/{repo}/git/trees/HEAD?recursive=1")
         if error or not isinstance(tree, dict) or not isinstance(tree.get("tree"), list):
@@ -230,11 +255,11 @@ def scan(request=get, now=None, keys=topics.ALL, linked=()):
         for f in sorted(files, key=lambda name: (name.count("/"), len(name), name)):
             grouped.setdefault(blobs.get(f) or f, []).append(f.rpartition("/")[0] or ".")
         folders = [aliases[0] for aliases in grouped.values()]
-        related = [a[0] for a in grouped.values() if topics.matches(" ".join(a), keys)]
-        tags = topics.matches(" ".join([repo, desc] + [p for a in grouped.values() for p in a]), keys)
-        if not tags and set(keys) != set(topics.ALL):
+        classified = purpose.classify(repo, desc, grouped, keys, lookup)
+        if not classified:
             continue
-        paths = (related or folders)[:80]
+        paths = list(classified)[:80]
+        tags = [key for key in keys if any(key in classified[path]["tags"] for path in paths)]
         age = None
         if isinstance(pushed, str):
             try:
@@ -251,7 +276,11 @@ def scan(request=get, now=None, keys=topics.ALL, linked=()):
             categories=tags,
             paths=paths,
             age=age,
-            entries={a[0]: dict(blob=b, aliases=a[:24]) for b, a in grouped.items() if a[0] in paths},
+            entries={
+                a[0]: dict(blob=b, aliases=a[:24], **classified[a[0]])
+                for b, a in grouped.items()
+                if a[0] in paths
+            },
             path_count=len(folders),
             mirror_count=len(files) - len(folders),
         )

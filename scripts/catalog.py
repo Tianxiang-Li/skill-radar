@@ -12,6 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import purpose
 import topics
 
 CLAWHUB = "https://clawhub.ai/api/v1/"
@@ -254,8 +255,9 @@ def scan(base, keys):
 
     # Preserve all raw ranks for audit, but only put on-topic names into the discovery queue.
     def relevant(row):
-        return set(keys) == set(topics.ALL) or topics.matches(
-            row["name"] + " " + row["repo"].split("/")[-1], keys
+        tags, _ = purpose.intent(row["name"])
+        return set(keys) == set(topics.ALL) or set(keys).intersection(
+            tags or topics.matches(row["repo"].split("/")[-1], keys)
         )
 
     seeds = []

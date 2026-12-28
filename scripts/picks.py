@@ -1,11 +1,14 @@
 """Selected projects, independent of any social ranking."""
 
+import plan_bundle
+
 CATEGORIES = {
     "impeccable": ("design",),
     "hallmark": ("design",),
     "diagram-design": ("design", "office", "dev"),
     "grill-me": ("dev", "automation"),
     "humanizer": ("writing",),
+    "writing-plans": ("dev",),
 }
 
 CATALOG = {
@@ -44,6 +47,13 @@ CATALOG = {
         "MIT",
         "核对引用，用虚构英文段落测试，保留数字和事实",
     ),
+    "writing-plans": (
+        "obra/superpowers",
+        "skills/writing-plans",
+        "将软件需求拆成可执行的开发任务",
+        "MIT",
+        "核对共享脚本，用临时 Git 项目验证任务提取、测试和审查包",
+    ),
 }
 
 
@@ -52,7 +62,7 @@ def candidates(names, inventory):
     for name in dict.fromkeys(names or CATALOG):
         repo, path, use, license_id, check = CATALOG[name]
         aliases = {name, path.split("/")[-1]} - {"."}
-        for item in inventory:
+        for item in [] if name == plan_bundle.ROOT and plan_bundle.repair(inventory) else inventory:
             src = item.get("source") or ["", ""]
             folder = src[1].removesuffix("SKILL.md").strip("/")
             if item["name"].lower() in aliases or (
@@ -73,5 +83,7 @@ def preview(names, entries):
     for name in dict.fromkeys(names or CATALOG):
         repo, _, use, license_id, _ = CATALOG[name]
         state = "待审核" if name in pending else "检测到同名或同源，跳过"
+        if name == plan_bundle.ROOT and name in pending:
+            state = "待核验开发计划及配套 · " + "、".join(plan_bundle.NAMES[:-1])
         lines.append(f"- [{name}](https://github.com/{repo}) · {use} · {license_id} · {state}")
     return "\n".join(lines)

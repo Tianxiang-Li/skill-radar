@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 
 import picks
+import plan_bundle
 import scoring
 import topics
 
@@ -106,11 +107,23 @@ def combine(data, ranks, keys, local, feeds=None):
         tags = row.get("categories") or []
         if set(keys) != set(topics.ALL) and not set(tags).intersection(keys):
             continue
+        if set(keys) != set(topics.ALL):
+            paths = [
+                p
+                for p in paths
+                if set(keys).intersection(row.get("entries", {}).get(p, {}).get("tags", tags))
+            ]
+            if not paths:
+                continue
         eligible, blocked = [], []
         for path in paths:
             base = slug.split("/")[-1] if path == "." else path.split("/")[-1].lower()
             reason = duplicate(slug, path, base, local)
-            if reason:
+            if reason and not (
+                slug == plan_bundle.REPO
+                and path == "skills/writing-plans"
+                and plan_bundle.repair(local)
+            ):
                 blocked.append(reason)
             else:
                 eligible.append(path)
@@ -139,6 +152,14 @@ def combine(data, ranks, keys, local, feeds=None):
             )
         )
     scoring.rank(candidates, rows, feeds if feeds is not None else empty_feeds())
+    lookup_rows = {r["repo"]: r for r in rows}
+    for c in candidates:
+        detail = lookup_rows[c["repo"]].get("entries", {}).get(c["focus"], {})
+        if detail.get("tags"):
+            c.update(
+                categories=[k for k in keys if k in detail["tags"]],
+                category_basis=detail.get("basis", ""),
+            )
     return candidates, sorted(unresolved)[:20]
 
 

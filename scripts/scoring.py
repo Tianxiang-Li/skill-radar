@@ -213,6 +213,8 @@ def render(candidates, feeds):
         age = c["age"] if c["age"] is not None else "—"
         week = c["week"] if c["week"] is not None else "缺失"
         state = c["skip"] or "待审核"
+        if c.get("category_basis"):
+            state += " · " + "/".join(c["categories"]) + "（" + c["category_basis"] + "）"
         lines.append(
             f"| [{c['repo']}]({url}) · {path} | {', '.join(names) or '—'} | {c['stars']} | {week} | {age} | {c['preview']} | {state} |"
         )

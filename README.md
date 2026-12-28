@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**按兴趣找技能，先看多平台榜单，再决定是否安装。** 默认使用 GitHub、Skills.sh、ClawHub 和 SkillsMP 的公开数据。小红书默认关闭。多平台汇总后按仓库和技能目录核对来源，已安装的技能、许可不明确的项目、测试未通过的候选都会跳过。
+**按技能实际用途筛选，查重后补齐免费配套，再用样例验证。** 默认使用 GitHub、Skills.sh、ClawHub 和 SkillsMP 的公开数据。小红书默认关闭。多平台汇总后按仓库和技能目录核对来源，已安装的技能、许可不明确的项目、测试未通过的候选都会跳过。
 
 适用于 macOS 上的 Codex。项目原名 `xhs-ui-skill-watch`。已有用户请先看[旧版迁移](#旧版迁移)。
 
@@ -88,6 +88,47 @@ agent-reach login xiaohongshu
 
 **费用和授权。** 普通候选的审核使用 [Codex CLI](https://developers.openai.com/codex/cli/)，需要 `codex login`，会用到 Codex 额度。用 `codex exec --help` 确认支持 `--approve-for-me`。此模式会在工作目录运行自动审批的审核任务，先阅读[审核说明](scripts/task.md)。不想启动安装就省略 `--install`。仅推荐核心功能不需要付费、绑卡或付费 API 的技能。第三方服务、网络、模型使用可能另有成本。
 
+### 按用途分类
+
+先看技能要交付什么。初筛使用本地中英文规则，按子目录判断用途，在查榜预算内最多额外读取 4 个易混淆入口的说明。遇到描述缺失时使用任务名和仓库线索。普通候选在安装前由 Codex 阅读完整入口，复核实际目标、输入与交付物。不确定的项目可以只看目录与评分，无需启动安装。分类不保证覆盖所有语言或所有模板。
+
+| 技能用途 | 分类 |
+|---|---|
+| writing-plans 拆解软件实施计划 | 编程开发 dev |
+| copywriting 撰写营销文案 | 写作创作 writing |
+| editing 剪辑视频 | 视频动效 media |
+| 改写求职简历 | 求职成长 career |
+
+### 用 writing-plans 验证配套安装
+
+以下两条命令只处理这一套技能，不修改兴趣偏好或启动任务。先预览，确认需要整组后再运行第二条。
+
+```sh
+python3 -B scripts/watch.py picks --categories dev --only writing-plans
+python3 -B scripts/watch.py picks --categories dev --only writing-plans --install
+```
+
+也可以告诉 Codex “用 $skill-radar 安装 writing-plans，复用已有配套，在临时项目里测通后告诉我新增了什么。” 重新打开 Codex 后，试着让它把一个软件需求拆成带验收步骤的计划，先只写计划。
+
+本路径固定使用 [Superpowers 7.1.0](https://github.com/obra/superpowers/tree/522986dabe61efd8bee711a6ffe30df679cf6195/skills) 的 MIT 版本。空白目标会装 1 个主项和 8 个配套。它们使用 Git、Bash 和系统常用命令。默认通过匿名 Git 读取固定提交，不检出整个项目。网络不通且已登录 gh 时可显式加 `--github-cli`，从 GitHub 的公开文件接口逐个读取，完整包额外需要 34 次请求。无需 Codex 模型审核额度。不安装插件钩子，不注册自动任务。
+
+| 配套用途 | 技能 |
+|---|---|
+| 执行计划与共享任务脚本 | executing-plans、subagent-driven-development |
+| 隔离开发与收尾 | using-git-worktrees、finishing-a-development-branch |
+| 测试、排错与完成检查 | test-driven-development、systematic-debugging、verification-before-completion |
+| 审查模板 | requesting-code-review |
+
+默认验证本地执行路径。即使采用单线程执行，task-start 和 task-done 也直接引用另一目录的脚本，因此仍需安装共享目录。安装不会启动子代理。工具按[校验清单](scripts/superpowers.json)逐个核对文件及许可证，在暂存目录和安装目录各跑一次临时 Git 项目。样例检查任务边界、失败不记完成、通过后写入进度和审查包，不评价模型编写计划的质量。只有这些固定版本的已核验脚本会参与此联测。
+
+再次执行相同命令会跳过完整安装。若自己的目标目录仅缺少个别配套文件夹，保留版本一致的原目录并补齐缺项。同名版本不符、文件缺失或存在不兼容的插件路径时不会覆盖。已经由完整插件提供的主项按本地清单跳过。单独复制的技能可用短名调用，未安装整个 Superpowers 插件。
+
+### 其他技能如何处理依赖
+
+- 普通候选由 Codex 按[审核流程](scripts/task.md)递归准备主项和必要配套，在隔离副本中测试。程序核对入口头部 `requires-skills: [helper, shared]`、短横线列表或正文独立的 `REQUIRED SUB-SKILL: use helper`，支持同仓库前缀和 `or` 备选。仅提及、示例和可选项不会授权安装。
+- 同一组只接受同一公开仓库、固定提交、相同免费许可的同级目录。程序核验包含依赖的包内文件和上游文件树是否一致。共享配套只安装一次，先配套后主项。每组连主项最多 12 个，`--limit` 限制主项数量。审核不通过、循环、付费、跨仓库、插件冲突或无法确认来源时跳过，避免安装半套。发生可捕获的写入或复测异常时撤回本轮写入且未被改动的副本。强制退出后应核查目录和回执。
+- 在当次运行目录检查 `dependencies.json` 的依赖关系、新增、复用及拦截原因，`installed.json` 的 role 区分主项和配套。只有成功落盘的主项参与榜单测试加分。模型未提交的候选请查看审核意见。
+
 ### 数据来源和评分
 
 | 信号 | 默认分值 | 核对方法 |
@@ -108,9 +149,9 @@ agent-reach login xiaohongshu
 2. GitHub 按分类获取候选，每组最多 6 个结果，轮流取样。另优先核查最多 4 个直接来源，包含可选笔记和目录发现的仓库。公开目录只能引入候选，自动安装仍需 GitHub 文件树、明确许可、完整七天数据以及原作者和固定版本核验。GitHub 不可用时保留目录榜单，但停止安装。
 3. SkillsMP 按仓库和完整目录关联。Skills.sh 只接受同仓库内唯一匹配的入口名或已核对的别名。ClawHub 最多读取 4 个同名候选的公开版本入口，只比较 Git 文件对象标识，不执行文件。精确匹配唯一 GitHub 入口后才关联该发布者的下载和趋势。无法分辨的同名项目仍可在目录报告中查看。相同入口的镜像避免重复安装，不同子技能的热度不相加，每个仓库优先选一个得分最高的目录。
 4. **查重。** 对照本机技能、插件、GitHub 仓库与子目录。识别同名、别名、相同正文和历史安装标记。一个仓库可以有多个用途不同的子技能。来源或功能不明确时保守跳过。
-5. **审核后安装。** 默认最多审核 3 个仓库，`--limit` 可设 1 到 3，每个仓库最多一个技能。未识别的许可证留待人工核查。Codex 在本轮目录里检查固定版本、依赖和脚本，隔离补依赖并用合成任务试运行。无法随技能迁移的依赖、测试失败、需要额外权限等情况都会跳过。程序还会核验审核记录、入口、指纹、许可文件和安装副本，拒绝链接、额外入口和覆盖已有目录。模型审核有局限，建议先查看来源和只读报告。
+5. **审核后安装。** 默认最多审核 3 个仓库，`--limit` 可设 1 到 3，每个仓库最多一个主项，主项明确需要的同源配套单独列出。未识别的许可证留待人工核查。Codex 在本轮目录里检查固定版本、依赖和脚本，隔离补依赖并用合成任务试运行。无法随技能迁移的依赖、测试失败、需要额外权限等情况都会跳过。程序还会核验审核记录、入口、指纹、许可文件和安装副本，拒绝链接、额外入口和覆盖已有目录。模型审核有局限，建议先查看来源和只读报告。
 
-**独立精选** 包括 Impeccable、Hallmark、Diagram Design、Grill Me 和 Humanizer。精选不产生额外热度。Humanizer 有[固定的纯文本版本](https://github.com/blader/humanizer/tree/bff6e07d4865aec6260a0e60e04fce6c420db92a)，在命中候选时可直接核对上游入口及许可的 SHA-256，无需启动模型审核。该路径测试指令入口和安装副本可读性，未评分实际润色效果。其他候选使用通用审核流程。
+**独立精选** 包括 Impeccable、Hallmark、Diagram Design、Grill Me、Humanizer 和 Writing Plans。精选不产生额外热度。Humanizer 有[固定的纯文本版本](https://github.com/blader/humanizer/tree/bff6e07d4865aec6260a0e60e04fce6c420db92a)，在命中候选时可直接核对上游入口及许可的 SHA-256，无需启动模型审核。该路径测试指令入口和安装副本可读性，未评分实际润色效果。Writing Plans 使用下文的固定版本联测，其他候选使用通用审核流程。
 
 ## 5. 阅读报告
 

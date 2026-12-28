@@ -129,7 +129,8 @@ class Tests(unittest.TestCase):
             {"name": "other", "source": ["blader/humanizer", "SKILL.md"]},
         ]
         self.assertEqual(
-            [x["name"] for x in picks.candidates(None, found)], ["impeccable", "diagram-design"]
+            [x["name"] for x in picks.candidates(None, found)],
+            ["impeccable", "diagram-design", "writing-plans"],
         )
 
     def test_install_selected_only(self):
