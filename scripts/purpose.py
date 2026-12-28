@@ -54,7 +54,7 @@ def classify(repo, desc, groups, keys, lookup):
         name = path.split("/")[-1] if path != "." else repo.split("/")[-1]
         detail = ""
         if re.search(r"(?i)writ(?:ing|er)|editing|design|plans?|开发计划", name):
-            detail = lookup(blob)
+            detail = description(lookup(blob))
         tags, why = intent(name, detail)
         if not tags:
             tags = topics.matches(" ".join(aliases), topics.ALL)
@@ -64,3 +64,34 @@ def classify(repo, desc, groups, keys, lookup):
         if all_topics or set(keys).intersection(tags):
             chosen[path] = dict(tags=tags, basis=why)
     return chosen
+
+
+def forward(text):
+    """Recognize a pure tool redirect, never an arbitrary instruction or a URL."""
+    body = text.replace("\r\n", "\n").partition("\n---\n")[2].strip()
+    hit = re.fullmatch(r"""Call the Skill tool with (["'])([a-z0-9][a-z0-9-]{0,63})\1\.?""", body)
+    return hit[2] if hit else None
+
+
+def redirects(grouped, sizes, lookup, keys):
+    """Fold direct sibling forwards into their destination before attaching metrics."""
+    by_path = {a: k for k, aliases in grouped.items() for a in aliases}
+    redirects = {}
+    for blob, aliases in grouped.items():
+        path = aliases[0]
+        if path == "." or len(aliases) != 1:
+            continue
+        prefix, _, name = path.rpartition("/")
+        if sizes.get(blob, 0) not in range(1, 421):
+            continue
+        if not topics.matches(name, keys) and set(keys) != set(topics.ALL):
+            continue
+        dest = forward(lookup(blob))
+        if not dest:
+            continue
+        target = by_path.get((prefix + "/" if prefix else "") + dest)
+        if target and target != blob:
+            redirects[blob] = target
+    for source, target in redirects.items():
+        if target not in redirects and target in grouped:
+            grouped[target].extend(grouped.pop(source))

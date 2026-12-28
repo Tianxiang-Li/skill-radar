@@ -201,7 +201,10 @@ def reviewed(record, entry, stage, target, request):
     packages, edges = companions.graph(record, stage)
     for rec in packages:
         validate(stage / rec["name"], rec, {(canon(rec["repo"]), rec["path"], rec["license"])}, [])
-    tags, basis = purpose.entry(record["name"], (stage / record["name"] / "SKILL.md").read_text())
+    text = (stage / record["name"] / "SKILL.md").read_text()
+    if any(purpose.forward((stage / r["name"] / "SKILL.md").read_text()) for r in packages):
+        raise ValueError("纯转调入口尚未解析，不单独安装")
+    tags, basis = purpose.entry(record["name"], text)
     if (
         basis != "关键词"
         and entry.get("categories")

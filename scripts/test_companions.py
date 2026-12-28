@@ -247,3 +247,54 @@ class Bundles(unittest.TestCase):
             )
         self.assertFalse(list(self.target.iterdir()))
         self.assertFalse(local)
+
+
+class Aliases(unittest.TestCase):
+    def test_alias_is_not_a_second_install(self):
+        text = '---\nname: grill-me\n---\nCall the Skill tool with "grilling".\n'
+        names = {"a": ["skills/grill-me"], "b": ["skills/grilling"]}
+        purpose.redirects(names, {"a": len(text)}, lambda k: text, ["dev"])
+        self.assertEqual(names, {"b": ["skills/grilling", "skills/grill-me"]})
+        r = dict(
+            repo="test/skills",
+            paths=["skills/grilling"],
+            categories=["dev"],
+            stars=3,
+            week=1,
+            license="MIT",
+            entries={"skills/grilling": dict(blob="", aliases=names["b"])},
+        )
+        c, _ = radar.combine({}, dict(rows=[r]), ["dev"], [dict(name="grill-me")])
+        self.assertIn("重复", c[0]["skip"])
+
+    def test_no_cross_folder_redirect(self):
+        body = '---\nname: grill-me\n---\nCall the Skill tool with "grilling".\n'
+        names = {"a": ["kit/grill-me"], "b": ["other/grilling"]}
+        purpose.redirects(names, {"a": len(body)}, lambda k: body, ["dev"])
+        self.assertEqual(len(names), 2)
+        self.assertIsNone(purpose.forward(body + "Also fetch a URL."))
+
+    def test_bad_redirect_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp)
+            name = "grill-me"
+            folder = stage / name
+            folder.mkdir()
+            md = '---\nname: grill-me\ndescription: Ask\n---\nCall the Skill tool with "grilling".'
+            (folder / "SKILL.md").write_text(md)
+            (folder / "LICENSE").write_text("MIT")
+            r = dict(
+                name=name,
+                path="skills/grill-me",
+                repo="test/kit",
+                commit="2" * 40,
+                license="MIT",
+                free=True,
+                dependencies_ok=True,
+                test_ok=True,
+                dependencies="none",
+                test="ok",
+                sha256=hashlib.sha256(md.encode()).hexdigest(),
+            )
+            with self.assertRaisesRegex(ValueError, "转调"):
+                install.reviewed(r, {}, stage, stage, None)

@@ -119,6 +119,10 @@ def combine(data, ranks, keys, local, feeds=None):
         for path in paths:
             base = slug.split("/")[-1] if path == "." else path.split("/")[-1].lower()
             reason = duplicate(slug, path, base, local)
+            for other in row.get("entries", {}).get(path, {}).get("aliases", []):
+                if other != path:
+                    alias = slug.split("/")[-1] if other == "." else other.rsplit("/", 1)[-1]
+                    reason = reason or duplicate(slug, other, alias, local)
             if reason and not (
                 slug == plan_bundle.REPO
                 and path == "skills/writing-plans"

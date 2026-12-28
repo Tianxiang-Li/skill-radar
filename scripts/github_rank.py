@@ -219,7 +219,7 @@ def scan(request=get, now=None, keys=topics.ALL, linked=()):
                 len(body) <= 512000
                 and hashlib.sha1(b"blob " + str(len(body)).encode() + b"\0" + body).hexdigest() == blob
             ):
-                details[blob] = purpose.description(body.decode())
+                details[blob] = body.decode()
         except (ValueError, KeyError, TypeError):
             pass
         return details[blob]
@@ -254,6 +254,12 @@ def scan(request=get, now=None, keys=topics.ALL, linked=()):
         grouped = {}
         for f in sorted(files, key=lambda name: (name.count("/"), len(name), name)):
             grouped.setdefault(blobs.get(f) or f, []).append(f.rpartition("/")[0] or ".")
+        sizes = {
+            x.get("sha"): x.get("size", 0)
+            for x in tree["tree"]
+            if isinstance(x, dict) and isinstance(x.get("path"), str) and x["path"].endswith("SKILL.md")
+        }
+        purpose.redirects(grouped, sizes, lookup, keys)
         folders = [aliases[0] for aliases in grouped.values()]
         classified = purpose.classify(repo, desc, grouped, keys, lookup)
         if not classified:
