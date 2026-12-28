@@ -95,6 +95,17 @@ def audit(work, prompt=None):
     return dest.read_text().strip() or "未收到报告，安装状态未知。"
 
 
+def review_with_gh(work):
+    # Only forward the user's explicit choice, never credentials or CLI output.
+    scope = (
+        "\n本轮已明确选择 --github-cli。核验时优先用本机 gh api --hostname github.com "
+        "--method GET，只查询 selected.json 中已确认的公开仓库及其固定提交文件。"
+        "不访问小红书或私有仓库，不运行登录或令牌命令，不输出或保存认证信息。"
+        "遇到限流遵守等待时间，不换账号或切换匿名重试。"
+    )
+    return audit(work, (HERE / "task.md").read_bytes() + scope.encode())
+
+
 def preferences():
     config = BASE / "preferences.json"
     if not config.exists():
@@ -213,7 +224,15 @@ def run(
         elif not status and entries:
             parts.append("本轮最多审核前 " + str(limit) + " 项。")
             parts.append(
-                installer.execute(work, entries, local, audit, request, limit, published=published)
+                installer.execute(
+                    work,
+                    entries,
+                    local,
+                    review_with_gh if github_cli else audit,
+                    request,
+                    limit,
+                    published=published,
+                )
             )
         elif not status:
             parts.append("没有需要安装的候选。")
@@ -307,7 +326,9 @@ def main():
     parser.add_argument("--install", action="store_true", help="授权 Codex 审核并安装免费项目")
     parser.add_argument("--only", nargs="+", choices=list(picks.CATALOG))
     parser.add_argument(
-        "--github-cli", action="store_true", help="通过已登录的 gh 只读查询 GitHub 公开仓库"
+        "--github-cli",
+        action="store_true",
+        help="频繁查榜推荐先用 gh auth login 登录，再显式选择此项，只读查询公开仓库",
     )
     parser.add_argument("--categories", nargs="+", help="分类代码或中文名，all 为全部")
     parser.add_argument("--limit", type=int, choices=[1, 2, 3], default=3, help="每轮最多审核的仓库数")

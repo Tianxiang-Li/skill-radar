@@ -24,6 +24,24 @@ python3 -B scripts/watch.py once --categories writing dev
 
 已经安装过时，在该目录确认没有本地改动后运行 `git pull --ff-only`。下文命令均在此目录运行。
 
+### 经常查榜或自动巡检，推荐登录 GitHub CLI
+
+偶尔试用可以匿名运行。一次双榜最多发出 56 个请求，核对候选的许可证、文件和配套还会消耗额度。GitHub 常规 REST API 匿名额度为每个来源 IP 每小时 60 次，个人登录后通常为每小时 5,000 次。仓库搜索单独计数，通常从每分钟 10 次提高到 30 次。实际以 [GitHub 限额说明](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)和[搜索限制](https://docs.github.com/en/rest/search/search#rate-limit)为准。
+
+1. 安装 [GitHub CLI](https://cli.github.com/)，用 `gh auth login` 登录。已登录 github.com 可跳过。
+2. 用 `gh api` 查询剩余额度。下面的命令只显示常规与搜索额度。
+3. 给本次巡检加 `--github-cli`。即使已经登录，省略这个开关仍采用匿名查询。
+
+```sh
+gh auth login --hostname github.com --web
+gh api --hostname github.com /rate_limit --jq '.resources | {core: .core.remaining, search: .search.remaining}'
+python3 -B scripts/watch.py once --categories design --github-cli
+```
+
+这个例子只看 UI 设计方向。需要自动巡检时，先保存分类，再在**首次注册**时用 `python3 -B scripts/watch.py enable --github-cli`。允许自动审核安装时才追加 `--install`。已注册的任务不会因为登录而改变，切换前请先核对[启动设置](#6-可选的启动巡检)，避免重复注册。
+
+技能雷达只用 `gh api` 读取公开数据，审核时也会提示优先沿用用户选择。这个选项不授权写入 GitHub，也不开启小红书。登录由本人在本机完成，不发送令牌、验证码或登录输出。登录不能修复网络超时、数据缺失或所有限流。遇到限流按 GitHub 提示等待恢复。
+
 ## 2. 选择兴趣
 
 | 代码 | 方向 | 常见需求 |

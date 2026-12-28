@@ -328,6 +328,16 @@ def render(data):
         data["at"],
         f"候选 {data['searched']}，确认有 SKILL.md 的仓库 {len(rows)}，增速可统计 {len(valid)}。",
     ]
+    if data.get("mode") == "anonymous":
+        lines += [
+            "",
+            "本轮使用 GitHub 匿名查询。经常查榜或自动巡检时，建议先在本机运行 "
+            "`gh auth login --hostname github.com --web`，已登录可跳过。"
+            "下次在巡检命令中加 `--github-cli` 才会使用登录额度。"
+            "如已限流，请按 GitHub 提示等待恢复。",
+        ]
+    elif data.get("mode") == "gh":
+        lines += ["", "本轮选择 GitHub CLI（`gh api`）只读查询公开仓库。"]
     dates = data.get("dates")
     if dates:
         lines += [f"统计日期为 {dates[0]} 至 {dates[-1]}，不含运行当天。"]

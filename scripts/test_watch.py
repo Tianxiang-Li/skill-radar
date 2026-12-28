@@ -268,6 +268,43 @@ class Tests(unittest.TestCase):
             self.assertNotIn("authorization", headers)
             self.assertEqual(headers["x-github-api-version"], "2026-03-10")
 
+    def test_anonymous_report_recommends_gh_without_running_it(self):
+        with patch.object(watch, "BASE", self.base), patch.object(gh.subprocess, "run") as run:
+            self.assertEqual(watch.run(False, False, "github"), 2)
+            report = (self.base / "GitHub榜单.md").read_text()
+            self.assertIn("匿名", report)
+            self.assertIn("gh auth login", report)
+            self.assertIn("--github-cli", report)
+            gh.scan.assert_called_once_with()
+            run.assert_not_called()
+
+    def test_authenticated_report_does_not_suggest_another_login(self):
+        report = gh.render(dict(at="test", mode="gh", rows=[], searched=0, errors=0))
+        self.assertIn("gh api", report)
+        self.assertNotIn("gh auth login", report)
+
+    def test_review_respects_explicit_github_choice(self):
+        entry = dict(repo="blader/humanizer", name="humanizer", path=".", skip="")
+        for flag in (False, True):
+            with self.subTest(github_cli=flag), patch.object(watch, "BASE", self.base):
+                with patch.object(picks, "candidates", return_value=[entry]), patch.object(
+                    picks, "preview", return_value="test"
+                ), patch.object(watch.installer, "execute", return_value="ok") as execute:
+                    watch.run(True, False, "picks", ["humanizer"], github_cli=flag)
+                    self.assertIs(execute.call_args.args[3], watch.review_with_gh if flag else watch.audit)
+                    self.assertIs(execute.call_args.args[4], gh.get_cli if flag else gh.get)
+
+    def test_login_recommendation_is_scoped_to_github(self):
+        with patch.object(watch, "BASE", self.base), patch.object(watch, "collect") as notes:
+            with patch.object(watch, "audit", return_value="ok") as audit:
+                watch.review_with_gh(self.base)
+                prompt = audit.call_args.args[1].decode()
+                self.assertIn("gh api", prompt)
+                self.assertIn("GET", prompt)
+                self.assertIn("公开仓库", prompt)
+                self.assertIn("不访问小红书", prompt)
+                notes.assert_not_called()
+
     def test_opt_in_cli(self):
         with patch.object(gh.subprocess, "run") as command:
             command.return_value = watch.sp.CompletedProcess([], 0, stdout=b"[]")
