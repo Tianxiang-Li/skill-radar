@@ -27,6 +27,9 @@ def reply(data):
 
 class Fallback(unittest.TestCase):
     def setUp(self):
+        offline = patch.object(watch.catalog, "scan", side_effect=lambda *_: watch.radar.empty_feeds())
+        offline.start()
+        self.addCleanup(offline.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
@@ -129,7 +132,8 @@ class Fallback(unittest.TestCase):
                 )
                 self.execute.assert_called_once()
                 entries = self.execute.call_args.args[1]
-                self.assertEqual(entries[0]["points"], {"heat": 0, "stars": 50, "week": 50})
+                self.assertEqual(entries[0]["preview"], 85)
+                self.assertNotIn("heat", entries[0]["points"])
                 report = (watch.BASE / "最新报告.md").read_text()
                 self.assertIn("NETWORK_RESTRICTED" if code == "300012" else code, report)
                 self.assertIn("GitHub 双榜", report)
@@ -229,7 +233,8 @@ class Fallback(unittest.TestCase):
         cs, _ = radar.combine(
             {"notes": {"n": {"excerpt": "", "likes": 7, "saves": 3}}}, self.ranks, self.opts, []
         )
-        self.assertEqual(cs[0]["points"], {"heat": 0, "stars": 50, "week": 50})
+        self.assertNotIn("heat", cs[0]["points"])
+        self.assertGreater(cs[0]["points"]["week"], cs[0]["points"]["stars"])
 
     def test_combined_sample_to_real_scoring(self):
         row = dict(self.row, repo="blader/humanizer", paths=["."])
@@ -248,7 +253,8 @@ class Fallback(unittest.TestCase):
         self.assertEqual(self.execute.call_count, 2)
         entry = self.execute.call_args.args[1][0]
         self.assertEqual(entry["heat"], 34)
-        self.assertEqual(entry["points"], {"heat": 40, "stars": 30, "week": 30})
+        self.assertGreater(entry["points"]["heat"], 0)
+        self.assertEqual(entry["preview"], 85)
         self.assertIn("缓存", (self.base / "最新报告.md").read_text())
         self.assertNotIn("private-", (self.base / "xhs-window.json").read_text())
 

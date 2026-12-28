@@ -2,25 +2,25 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**选好你感兴趣的方向，让 Codex 帮你找技能、查重复、补依赖、做测试。** 默认只读 GitHub 总星榜和近 7 天获星榜。小红书是可选的补充来源，遇到限制、需要登录或没有结果时，程序会记录原因并继续用 GitHub 双榜筛选。你可以先看报告，确认后只装符合条件的免费技能。
+**按兴趣找技能，先看多平台榜单，再决定是否安装。** 默认使用 GitHub、Skills.sh、ClawHub 和 SkillsMP 的公开数据。小红书默认关闭。多平台汇总后按仓库和技能目录核对来源，已安装的技能、许可不明确的项目、测试未通过的候选都会跳过。
 
 适用于 macOS 上的 Codex。项目原名 `xhs-ui-skill-watch`。已有用户请先看[旧版迁移](#旧版迁移)。
 
 ## 1. 安装并试跑
 
-需要 Git 和 Python 3.9+。在终端执行以下命令。第一次可以只查 GitHub，默认匿名读取公开数据，不需要登录小红书。
+需要 Git 和 Python 3.9+。在终端执行以下命令。多平台查询使用 Python 标准库，默认匿名读取公开数据，不需要站内账号。
 
 ```sh
 mkdir -p ~/.codex/skills
 git clone --depth 1 https://github.com/Tianxiang-Li/skill-radar.git ~/.codex/skills/skill-radar
 cd ~/.codex/skills/skill-radar
 python3 -B scripts/watch.py categories
-python3 -B scripts/watch.py github --categories writing dev
+python3 -B scripts/watch.py once --categories writing dev
 ```
 
 安装后在 Codex 新对话里试试这句话。
 
-> 用 $skill-radar 给我看分类。我对写作、编程和数据研究感兴趣，帮我保存。先看 GitHub 双榜，不安装。
+> 用 $skill-radar 给我看分类。我对写作、编程和数据研究感兴趣，帮我保存。先看综合候选、各平台数据和重复原因，不安装。
 
 已经安装过时，在该目录确认没有本地改动后运行 `git pull --ff-only`。下文命令均在此目录运行。
 
@@ -47,7 +47,7 @@ python3 -B scripts/watch.py github --categories 求职成长
 
 ## 3. 可选的小红书采样
 
-**无需小红书账号也能查榜、去重、审核和安装。** 默认的 `once` 和 `enable` 都只用 GitHub，不调用 Agent Reach、不读取小红书缓存。GitHub 默认匿名查询。选择 `--github-cli` 只影响 GitHub 数据来源。
+**无需小红书账号也能查榜、去重、审核和安装。** 默认的 `once` 和 `enable` 都使用四个公开来源，不调用 Agent Reach、不读取小红书缓存。GitHub 默认匿名查询。选择 `--github-cli` 只影响 GitHub 数据来源。
 
 想把小红书笔记作为补充信号时，请先确认允许使用账号和站内数据。[Agent Reach 渠道说明](https://github.com/Panniantong/Agent-Reach)将站内搜索列为需要登录的功能，渠道可能复用本机已有登录状态。公开网页的标题和摘要无法可靠提供赞藏数，程序不会把它们当作站内热度。若已有渠道，可跳过安装和登录。新用户先安装 [uv](https://docs.astral.sh/uv/)，阅读[上游安装说明](https://github.com/Panniantong/Agent-Reach/blob/main/docs/install.md)。
 
@@ -72,7 +72,7 @@ agent-reach login xiaohongshu
 
 | 想做什么 | 命令 |
 |---|---|
-| 默认只用 GitHub 筛选并查重 | `python3 -B scripts/watch.py once` |
+| 默认按四个公开来源筛选并查重 | `python3 -B scripts/watch.py once` |
 | 明确允许本次附加小红书低频样本 | `python3 -B scripts/watch.py once --with-xhs` |
 | 只读看 GitHub 双榜 | `python3 -B scripts/watch.py github` |
 | 已登录 gh 时主动选用 GitHub CLI 公开查询 | `python3 -B scripts/watch.py github --github-cli` |
@@ -82,17 +82,31 @@ agent-reach login xiaohongshu
 
 可以在 Codex 中分两步操作。
 
-> 用 $skill-radar 只看我选过的方向，只使用 GitHub 双榜，不访问小红书。列出值得补充的技能、哪些与本机重复，先别装。
+> 用 $skill-radar 只看我选过的方向，结合公开目录和 GitHub 双榜，不访问小红书。列出值得补充的技能、哪些与本机重复，先别装。
 
 > 用 $skill-radar 这次最多审核两个免费技能。来源或许可不确定就跳过，检查依赖并试用后再装，最后给我报告。
 
 **费用和授权。** 普通候选的审核使用 [Codex CLI](https://developers.openai.com/codex/cli/)，需要 `codex login`，会用到 Codex 额度。用 `codex exec --help` 确认支持 `--approve-for-me`。此模式会在工作目录运行自动审批的审核任务，先阅读[审核说明](scripts/task.md)。不想启动安装就省略 `--install`。仅推荐核心功能不需要付费、绑卡或付费 API 的技能。第三方服务、网络、模型使用可能另有成本。
 
-### 筛选方法
+### 数据来源和评分
 
-1. **找候选。** 仅在选择小红书采样时使用上述频率和缓存。按赞和收藏之和统计，同个仓库同一作者只计最高的一篇，缺正文或缺任一互动数不计分。笔记里的原仓库链接、已知别名与唯一匹配的名称可用于关联，最多优先核查 4 个直接来源。仅在图片里出现的名字可能漏掉。
-2. **看两份榜。** GitHub 按分类查询公开仓库，排除 fork 和归档，确认存在 `SKILL.md`。每组最多 6 个结果，轮流取样。总星榜用查询时的星数，增速榜用 [GitHub 官方历史接口](https://docs.github.com/en/rest/activity/starring#get-repository-star-history) 最近 7 个已结束日期的获星数之和。按 UTC 选取日期，实际日界以 GitHub 为准。它不代表净增量或增长百分比。缺日期、周合计异常时保留总榜、缺席周榜。榜单只覆盖抽样仓库，星数属于整个仓库。
-3. **排审核顺序。** 有可核实且能对应仓库的互动时，小红书赞藏占 40 分、总星数和七天获星各 30 分。否则按 GitHub 总星数和七天获星各 50 分排序，缺少完整周数据的仓库仍展示但不自动安装。若两榜都无法核实或周榜完全缺失，双榜模式停止安装。每项按 `权重 × log(1 + 数值) / log(1 + 本轮该项最大值)` 计分。全零或缺失时该项不得分。分数用于排队，不能证明质量、安全性或免费资格。
+| 信号 | 默认分值 | 核对方法 |
+|---|---:|---|
+| GitHub 总星 | 15 | 同一仓库只计一次，排除 fork、归档和没有技能入口的仓库 |
+| GitHub 近 7 天获星 | 20 | [官方历史接口](https://docs.github.com/en/rest/activity/starring#get-repository-star-history)最近 7 个已结束的 UTC 日期，核对每周合计。代表获星数，不是净增量或增长率 |
+| [Skills.sh 公开榜](https://www.skills.sh/) | 25 | 累计安装 15 分，周安装量增长 10 分。读取公开可见条目和周图标签，K、M 为近似值。跳过最右侧可能未结束的一周，比较之前两周的安装量，下降不加增长分。与平台小时热榜口径不同 |
+| [ClawHub](https://docs.openclaw.ai/clawhub/api) | 15 | 下载量 10 分，24 小时趋势榜中的下载量 5 分。按发布者和技能名区分，同名不合并 |
+| 维护活跃度 | 10 | 以 GitHub 的仓库最近推送时间为近似，按距今天数从 10 分线性降至 365 天时的 0 分。同仓库其他文件的更新也可能影响这个信号 |
+| 本地测试 | 15 | 仅通过安装前核验且成功写入目标的项目获得。测试范围见报告，纯文本固定版本只检查入口和副本可读性，未评价模型生成质量 |
+| [SkillsMP](https://skillsmp.com/developers) | 发现候选 | 匿名按每个兴趣方向取前 20 条检索结果。保留原仓库和子目录，不把转录的 GitHub 星数重复计分 |
+
+安装前初分最高 **85**，确认安装后最高 **100**。初分用于排序和限定审核范围。数量信号按 `分值 × log(1 + 数值) / log(1 + 本轮该项最大值)` 计算。整批缺失或没有正值的数量信号不参与计算，分值按其他有效项的原始比例分摊。个别仓库缺数据不会得到其他候选没有的补分。报告列出各项实际分值上限，所以不同轮次不宜直接比分。显式启用小红书且有可核实的赞藏时，保留初分的 40% 给笔记互动，其余 60% 按公开信号分配。
+
+### 如何避免同名误装
+
+1. 每个来源只作有限采样。Skills.sh 读取首页公开榜单，ClawHub 读取下载榜和 24 小时趋势榜的首批结果，每榜最多 100 条。下载榜请求过滤可疑项，返回可能少于 100 条。上述榜单是全站样本，综合筛选才按兴趣、许可和本地清单过滤。榜单不代表平台背书。
+2. GitHub 按分类获取候选，每组最多 6 个结果，轮流取样。另优先核查最多 4 个直接来源，包含可选笔记和目录发现的仓库。公开目录只能引入候选，自动安装仍需 GitHub 文件树、明确许可、完整七天数据以及原作者和固定版本核验。GitHub 不可用时保留目录榜单，但停止安装。
+3. SkillsMP 按仓库和完整目录关联。Skills.sh 只接受同仓库内唯一匹配的入口名或已核对的别名。ClawHub 最多读取 4 个同名候选的公开版本入口，只比较 Git 文件对象标识，不执行文件。精确匹配唯一 GitHub 入口后才关联该发布者的下载和趋势。无法分辨的同名项目仍可在目录报告中查看。相同入口的镜像避免重复安装，不同子技能的热度不相加，每个仓库优先选一个得分最高的目录。
 4. **查重。** 对照本机技能、插件、GitHub 仓库与子目录。识别同名、别名、相同正文和历史安装标记。一个仓库可以有多个用途不同的子技能。来源或功能不明确时保守跳过。
 5. **审核后安装。** 默认最多审核 3 个仓库，`--limit` 可设 1 到 3，每个仓库最多一个技能。未识别的许可证留待人工核查。Codex 在本轮目录里检查固定版本、依赖和脚本，隔离补依赖并用合成任务试运行。无法随技能迁移的依赖、测试失败、需要额外权限等情况都会跳过。程序还会核验审核记录、入口、指纹、许可文件和安装副本，拒绝链接、额外入口和覆盖已有目录。模型审核有局限，建议先查看来源和只读报告。
 
@@ -100,7 +114,7 @@ agent-reach login xiaohongshu
 
 ## 5. 阅读报告
 
-报告说明使用的信号、暂停原因和下次可采样时间。小红书不可用时，丢弃未完成的样本，不影响已授权的 GitHub 双榜审核和安装。未加 `--install` 始终只读。遇到以下任一状态时，先看报告再决定是否恢复小红书。
+报告说明使用的信号、暂停原因和下次可采样时间。小红书不可用时，丢弃未完成的样本，不影响已授权的公开来源审核和安装。未加 `--install` 始终只读。遇到以下任一状态时，先看报告再决定是否恢复小红书。
 
 | 状态 | 判断依据 |
 |---|---|
@@ -124,7 +138,7 @@ agent-reach login xiaohongshu
 | outline-demo | 跳过 | 仓库和子目录与已装项相同 |
 | sketch-demo | 暂缓 | 无法核实免费条件 |
 
-`github.json` 可核对查询、日期、逐日获星和错误。`candidates.json` 记录具体得分。`installed.json` 只记录已落盘的技能。安装位置为 `~/.codex/skills/<技能名>`。本地报告可能包含笔记摘要和本地路径，请勿原样公开。项目不会主动给小红书发帖。Codex 审核会处理本机清单及候选资料，使用前请确认自己的数据设置。
+`platforms.json` 记录目录采样时间、实时或缓存、匹配目录、来源链接和实际权重。`github.json` 可核对查询、日期、逐日获星和错误。`candidates.json` 记录分项得分、初分（preview）、安装测试分（tested，未验证为 null）和本轮得分（score）。`installed.json` 只记录已落盘的技能。安装位置为 `~/.codex/skills/<技能名>`。本地报告可能包含笔记摘要和本地路径，请勿原样公开。项目不会主动给小红书发帖。Codex 审核会处理本机清单及候选资料，使用前请确认自己的数据设置。
 
 ## 6. 可选的启动巡检
 
@@ -137,7 +151,7 @@ python3 -B scripts/watch.py enable
 python3 -B scripts/watch.py enable --install --limit 1
 ```
 
-以上启动模式都不访问小红书。只有明确同意今后持续使用该渠道时才在 `enable` 命令上另加 `--with-xhs`，它与持续安装授权相互独立。升级前已注册的本版任务若没有该参数，升级后仅使用 GitHub。其他独立旧任务不受本版开关控制。
+以上启动模式都不访问小红书。只有明确同意今后持续使用该渠道时才在 `enable` 命令上另加 `--with-xhs`，它与持续安装授权相互独立。升级前已注册的本版任务若没有该参数，升级后会使用四个公开来源，小红书仍然关闭。其他独立旧任务不受本版开关控制。
 
 修改兴趣用 `configure`，下次启动生效。切换模式先运行 `python3 -B scripts/watch.py disable`。停用保留报告、配置和已装技能。`--github-cli` 可用于 github、picks、once 和 enable，开启后相应任务通过本机 gh 读取公开仓库。
 
@@ -146,6 +160,8 @@ python3 -B scripts/watch.py enable --install --limit 1
 仓库已从 `xhs-ui-skill-watch` 更名。新版用独立的配置、报告目录和 `local.skill-radar` 任务名。建议先在新目录安装并手动试跑。已有旧任务时新版本拒绝重复注册。确认迁移时再用旧版原目录的 `python3 -B scripts/watch.py disable` 停用其任务，旧的自建任务请按原有方式管理。确认无冲突后再启用新版。不要覆盖旧配置或直接删除旧任务。
 
 ## 故障排查
+
+- **目录数据缺失**　公开目录按请求在本机 `public-v1/` 缓存 6 小时，限流时暂停该站请求。页面改版或网络异常会在报告中标明。Skills.sh 使用公开榜页，无需 Vercel 令牌。程序不会尝试访问受保护的 API。单独运行 `github` 只查 GitHub 双榜，不读取其他目录，也不安装。
 
 - **小红书异常**　按报告中的状态处理，不要反复运行站内自检。无需恢复小红书即可运行 `once`。
 - **GitHub 缺项**　查榜有 56 次请求上限和约 240 秒时间预算。匿名额度取决于当前网络，限流后请等待恢复，或明确选用已登录的 gh。不要把认证输出粘贴到公开问题中。

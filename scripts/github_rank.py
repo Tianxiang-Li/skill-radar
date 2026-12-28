@@ -12,6 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+
 import topics
 
 API = "https://api.github.com"
@@ -170,7 +171,7 @@ def scan(request=get, now=None, keys=topics.ALL, linked=()):
             return
         found.setdefault(name.lower(), (name, stars))
         license_id = (item.get("license") or {}).get("spdx_id")
-        meta[name] = (str(item.get("description") or "")[:500], license_id)
+        meta[name] = (str(item.get("description") or "")[:500], license_id, item.get("pushed_at"))
 
     for repo in linked:
         item, error = fetch("/repos/" + repo)
@@ -221,7 +222,7 @@ def scan(request=get, now=None, keys=topics.ALL, linked=()):
             if tree.get("truncated"):
                 failed("仓库文件树被截断")
             continue
-        desc, license_id = meta[repo]
+        desc, license_id, pushed = meta[repo]
         # Many projects publish the exact same SKILL.md at root and in a plugin.
         # Keep evidence from every alias, preferring the shortest equivalent path.
         blobs = {x.get("path"): x.get("sha") for x in tree["tree"] if isinstance(x, dict)}
@@ -233,13 +234,24 @@ def scan(request=get, now=None, keys=topics.ALL, linked=()):
         tags = topics.matches(" ".join([repo, desc] + [p for a in grouped.values() for p in a]), keys)
         if not tags and set(keys) != set(topics.ALL):
             continue
+        paths = (related or folders)[:80]
+        age = None
+        if isinstance(pushed, str):
+            try:
+                age = (now - dt.datetime.fromisoformat(pushed.replace("Z", "+00:00"))).days
+                if age < 0:
+                    age = None
+            except (ValueError, TypeError, OverflowError):
+                pass
         row = dict(
             repo=repo,
             stars=stars,
             week=None,
             license=license_id,
             categories=tags,
-            paths=(related or folders)[:80],
+            paths=paths,
+            age=age,
+            entries={a[0]: dict(blob=b, aliases=a[:24]) for b, a in grouped.items() if a[0] in paths},
             path_count=len(folders),
             mirror_count=len(files) - len(folders),
         )

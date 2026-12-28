@@ -12,10 +12,12 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
+import catalog
 import github_rank
 import install as installer
 import picks
 import radar
+import scoring
 import topics
 import xhs_policy
 from collect import collect
@@ -107,7 +109,7 @@ def get_ranks(keys, data, cli):
     options = {}
     if keys != topics.ALL:
         options["keys"] = keys
-    links = radar.links(data)
+    links = list(dict.fromkeys(radar.links(data) + data.get("seeds", [])))[:4]
     if links:
         options["linked"] = links
     try:
@@ -141,6 +143,7 @@ def run(
     parts = ["# 技能雷达 · " + stamp, "兴趣分类 · " + topics.label(keys)]
     request = github_rank.get_cli if github_cli else github_rank.get
     entries = []
+    published = []
     try:
         if action == "picks":
             local = inventory()
@@ -169,6 +172,12 @@ def run(
                     description = xhs_policy.describe(data)
                 write(work / "notes.json", json.dumps(data, ensure_ascii=False, indent=2))
                 parts.append(description)
+                try:
+                    feeds = catalog.scan(BASE, keys)
+                except (OSError, ValueError, TypeError, KeyError):
+                    feeds = radar.empty_feeds()
+                    parts.append("公开目录不可用，继续使用 GitHub 数据。")
+                data["seeds"] = feeds["linked"]
             ranks = get_ranks(keys, data, github_cli)
             write(work / "github.json", json.dumps(ranks, ensure_ascii=False))
             ranking = github_rank.render(ranks)
@@ -176,14 +185,18 @@ def run(
                 status = 0 if any(r.get("week") is not None for r in ranks["rows"]) else 2
             else:
                 local = inventory()
-                candidates, pending = radar.combine(data, ranks, keys, local)
+                try:
+                    catalog.fingerprints(BASE, feeds, ranks)
+                except (OSError, ValueError, KeyError, TypeError):
+                    parts.append("部分 ClawHub 入口无法核实，未关联的记录不计分。")
+                candidates, pending = radar.combine(data, ranks, keys, local, feeds)
+                write(work / "platforms.json", json.dumps(feeds, ensure_ascii=False, indent=2))
                 write(work / "candidates.json", json.dumps(candidates, ensure_ascii=False, indent=2))
-                parts.append(radar.render(candidates, pending))
-                github_only = not any(c["heat"] for c in candidates)
-                if ranks["rows"] and github_only:
-                    parts.append(
-                        "筛选依据为 GitHub 双榜，没有可计分的小红书互动。仅有总星数据的仓库只展示，不自动安装。"
-                    )
+                parts.append(scoring.render(candidates, feeds))
+                if pending:
+                    parts.append("来源待核实 · " + "、".join(pending))
+                parts.append(catalog.render(feeds))
+                parts.append("GitHub 双榜核查 · 缺少完整七天数据的仓库只展示，不自动安装。")
                 mirrors = sum(row.get("mirror_count", 0) for row in ranks["rows"])
                 if mirrors:
                     parts.append(f"按 GitHub 文件标识合并了 {mirrors} 个同仓库重复入口。")
@@ -191,11 +204,7 @@ def run(
                 if not ranks["rows"] and (ranks["errors"] or install):
                     status = 2
                     parts.append("缺少可核实的 GitHub 仓库，本轮未安装。")
-                elif (
-                    ranks["rows"]
-                    and not any(r.get("week") is not None for r in ranks["rows"])
-                    and github_only
-                ):
+                elif ranks["rows"] and not any(r.get("week") is not None for r in ranks["rows"]):
                     status = 2
                     parts.append("缺少可核实的七天获星数据，本轮未安装。")
             parts.append(ranking)
@@ -203,13 +212,18 @@ def run(
             parts.append("只读模式，未安装。")
         elif not status and entries:
             parts.append("本轮最多审核前 " + str(limit) + " 项。")
-            parts.append(installer.execute(work, entries, local, audit, request, limit))
+            parts.append(
+                installer.execute(work, entries, local, audit, request, limit, published=published)
+            )
         elif not status:
             parts.append("没有需要安装的候选。")
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, sp.SubprocessError) as exc:
         status = 2
         reason = str(exc) if type(exc) == RuntimeError else type(exc).__name__
         parts.append(f"任务中断 · {reason}。请核查本轮 installed.json 和暂存目录。")
+    if install and action in ("once", "tick") and (work / "candidates.json").is_file():
+        parts.append(scoring.receipts(candidates, published))
+        write(work / "candidates.json", json.dumps(candidates, ensure_ascii=False, indent=2))
     report = "\n\n".join(parts) + "\n"
     write(work / "report.md", report)
     write(BASE / {"github": "GitHub榜单.md", "picks": "精选报告.md"}.get(action, "最新报告.md"), report)

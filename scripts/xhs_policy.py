@@ -93,7 +93,7 @@ def describe(data):
     if code in MANUAL:
         lines.append("启动巡检不会自动重试。确认渠道恢复且间隔已过后，可手动执行 once --with-xhs。")
     if code != "OK":
-        lines.append("仅用 GitHub 总星榜与七天获星榜筛选。安装仍取决于授权、查重和审核结果。")
+        lines.append("继续结合公开目录和 GitHub 双榜筛选。安装仍取决于授权、查重和审核结果。")
     else:
         for url, note in data["notes"].items():
             title = note["title"].replace("<", "＜").replace(">", "＞")

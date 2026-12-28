@@ -3,14 +3,14 @@
 import base64
 import hashlib
 import json
-from pathlib import Path
 import re
 import shutil
-import tempfile
 import subprocess
+import tempfile
+from pathlib import Path
 
 from inventory import inspect
-from radar import duplicate, FREE, canon, folder
+from radar import FREE, canon, duplicate, folder
 
 # Reviewed text-only releases. Never substitute HEAD for a locked version.
 LOCK = {
@@ -129,9 +129,9 @@ def locked(entry, stage, request):
     )
 
 
-def execute(work, entries, local, review, request, limit, target=None):
+def execute(work, entries, local, review, request, limit, target=None, published=None):
     target = target or Path.home() / ".codex/skills"
-    allowed = {(canon(e["repo"]), p, e["license"]) for e in entries for p in e["paths"]}
+    allowed = {(canon(e["repo"]), p, e["license"]) for e in entries[:limit] for p in e["paths"]}
     stage = work / "stage"
     stage.mkdir()
     report, installed, queue = [], [], []
@@ -154,6 +154,8 @@ def execute(work, entries, local, review, request, limit, target=None):
                 for k in ("name", "repo", "path", "commit", "license", "dependencies", "test", "sha256")
             }
             installed.append(keep)
+            if published is not None:
+                published.append(keep)
             (work / "installed.json").write_text(json.dumps(installed, ensure_ascii=False))
             report.append(
                 f"- 已安装 {name} · {keep['repo']} @ {keep['commit'][:9]} · "

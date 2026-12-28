@@ -1,23 +1,27 @@
 """Offline end-to-end checks. Do not use real accounts or the user's HOME."""
 
-import sys
 import hashlib
-import tempfile
 import json
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import install
+
 import collect
+import github_rank as gh
+import install
 import inventory
 import radar
 import topics
 import watch
-import github_rank as gh
 
 
 class Radar(unittest.TestCase):
     def setUp(self):
+        offline = patch.object(watch.catalog, "scan", side_effect=lambda *_: watch.radar.empty_feeds())
+        offline.start()
+        self.addCleanup(offline.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -123,7 +127,7 @@ class Radar(unittest.TestCase):
         data = dict(notes={"one": n, "two": n, "three": dict(n, author_group=2)})
         cs, _ = radar.combine(data, dict(rows=[self.row, r]), ["writing"], [])
         self.assertEqual(cs[0]["heat"], 46)
-        self.assertEqual(cs[0]["score"], 100)
+        self.assertEqual(cs[0]["score"], 85)
         self.assertEqual(cs[0]["authors"], 2)
         self.assertEqual(cs[1]["points"]["heat"], 0)
         self.assertLess(cs[1]["points"]["week"], 30)
@@ -134,7 +138,10 @@ class Radar(unittest.TestCase):
         )
         self.assertIsNone(candidates[0]["week"])
         self.assertTrue(candidates[0]["skip"])
-        self.assertIn("缺失", radar.render(candidates, []))
+        self.assertIn(
+            "缺失",
+            watch.scoring.render(candidates, dict(weights={}, matched_entries=0, cross_listed=0)),
+        )
 
     def test_source_path_not_repo_only(self):
         local = [dict(source=["DEMO/WRITE.git", "skills/draft/SKILL.md"], name="old")]
@@ -152,6 +159,9 @@ class Radar(unittest.TestCase):
         ):
             self.assertEqual(self.cli("once", "--install"), 0)
             self.assertTrue((self.target / "draft" / "SKILL.md").is_file())
+            receipt = json.loads(next((watch.BASE / "runs").glob("*/candidates.json")).read_text())[0]
+            self.assertEqual(receipt["tested"], 15)
+            self.assertEqual(receipt["score"], 100)
             self.assertEqual(inventory.inventory()[0]["source"], ["demo/write", "skills/draft"])
             self.assertEqual(self.cli("once", "--install"), 0)
             self.assertEqual(review.call_count, 1)

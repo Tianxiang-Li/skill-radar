@@ -18,6 +18,9 @@ scan_real = gh.scan
 
 class Tests(unittest.TestCase):
     def setUp(self):
+        offline = patch.object(watch.catalog, "scan", side_effect=lambda *_: watch.radar.empty_feeds())
+        offline.start()
+        self.addCleanup(offline.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
@@ -319,7 +322,9 @@ class Tests(unittest.TestCase):
             if path.startswith("/search"):
                 group = next(groups)
                 return {
-                    "items": [dict(full_name=f"test/{group}-{i}", stargazers_count=10) for i in range(6)]
+                    "items": [
+                        dict(full_name=f"test/{group}-{i}", stargazers_count=10) for i in range(6)
+                    ]
                 }
             if "/git/trees/" in path:
                 return {"tree": [dict(type="blob", path="SKILL.md")]}

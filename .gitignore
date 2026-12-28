@@ -22,3 +22,6 @@
 !scripts/xhs_observe.py
 !scripts/xhs_policy.py
 !scripts/test_fallback.py
+!scripts/catalog.py
+!scripts/scoring.py
+!scripts/test_multi.py

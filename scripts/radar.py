@@ -1,10 +1,10 @@
 """Combine independent evidence. Ranking only shortlists candidates for review."""
 
-import math
 import re
 from collections import defaultdict
 
 import picks
+import scoring
 import topics
 
 FREE = {
@@ -71,7 +71,7 @@ def duplicate(repo, path, name, local, body=None):
     return ""
 
 
-def combine(data, ranks, keys, local):
+def combine(data, ranks, keys, local, feeds=None):
     rows = ranks.get("rows", [])
     # Match a short name only when it resolves to one unambiguous project.
     lookup = defaultdict(set)
@@ -138,48 +138,9 @@ def combine(data, ranks, keys, local):
                 skip=reason,
             )
         )
-    github_only = not any(c["heat"] for c in candidates)
-    weights = (
-        (("heat", 0), ("stars", 50), ("week", 50))
-        if github_only
-        else (("heat", 40), ("stars", 30), ("week", 30))
-    )
-    for c in candidates:
-        if github_only and c["week"] is None and not c["skip"]:
-            c["skip"] = "缺少七天获星数据"
-        points = {}
-        for k, weight in weights:
-            peak = max([r[k] or 0 for r in candidates] + [1])
-            points[k] = round(weight * math.log1p(c[k] or 0) / math.log1p(peak), 2)
-        c.update(points=points, score=round(sum(points.values()), 2))
-    candidates.sort(key=lambda c: (-c["score"], -c["heat"], c["repo"].lower()))
+    scoring.rank(candidates, rows, feeds if feeds is not None else empty_feeds())
     return candidates, sorted(unresolved)[:20]
 
 
-def render(candidates, unresolved):
-    lines = [
-        "## 综合候选",
-        "",
-        (
-            "分数只用于安排审核顺序。小红书互动 40 分、总星数 30 分、七天获星 30 分。未匹配到笔记的仓库不计互动分。"
-            if any(c["heat"] for c in candidates)
-            else "GitHub 双榜各占 50 分。分数只用于安排审核顺序。"
-        ),
-        "",
-        "| 仓库 | 分类 | 赞藏合计 | 总星 | 七天获星 | 分数 | 初筛 |",
-        "|---|---|---:|---:|---:|---:|---|",
-    ]
-    for c in candidates:
-        state = c["skip"] or "待审核"
-        if c["excluded"]:
-            state += f"（已排除 {c['excluded']} 个目录）"
-        w = c["week"] if c["week"] is not None else "缺失"
-        lines.append(
-            f"| {c['repo']} | {topics.label(c['categories']) or '综合'} | "
-            f"{c['heat'] or '—'} | {c['stars']} | {w} | {c['score']} | {state} |"
-        )
-    if not candidates:
-        lines.append("\n暂无符合条件的仓库。")
-    if unresolved:
-        lines.append("\n来源未核实，暂缓安装：" + "、".join(unresolved))
-    return "\n".join(lines)
+def empty_feeds():
+    return dict(requests=[], downloads=[], trending=[], sh=[], mp=[], linked=[])
