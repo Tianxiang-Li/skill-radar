@@ -1,4 +1,4 @@
 interface:
   display_name: "Skill Radar · 技能雷达"
-  short_description: "按用途筛选四站技能，去重并验证免费配套，授权后安装"
-  default_prompt: "用 $skill-radar 列出兴趣分类，让我选好后只读查看多平台榜单、综合得分和本机查重结果，不访问小红书。"
+  short_description: "选兴趣看四站榜单，查重后按确认名单安装和测试免费技能"
+  default_prompt: "请带我配置 $skill-radar，按兴趣预览推荐，等我选好再安装。"

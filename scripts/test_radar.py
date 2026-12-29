@@ -91,6 +91,98 @@ class Radar(unittest.TestCase):
             scan.assert_called_once_with(keys=("career",))
         self.assertEqual(watch.preferences(), ("writing", "dev"))
 
+    def test_setup_is_local_and_never_authorizes_other_actions(self):
+        with (
+            patch.object(watch, "has_agent", return_value=False),
+            patch.object(watch, "run") as run,
+            patch.object(watch.sp, "run") as subprocess,
+        ):
+            self.assertEqual(self.cli("setup"), 0)
+            for flags in (["--install"], ["--with-xhs"], ["--github-cli"], ["--categories", "nope"]):
+                with self.assertRaises(SystemExit):
+                    self.cli("setup", *flags)
+            self.assertFalse((watch.BASE / "preferences.json").exists())
+            run.assert_not_called()
+            subprocess.assert_not_called()
+
+    def test_setup_saves_only_first_choice_and_gh_is_per_run(self):
+        with (
+            patch.object(watch, "has_agent", return_value=False),
+            patch.object(gh, "scan", return_value=self.ranks) as scan,
+            patch.object(watch, "collect") as xhs,
+            patch.object(watch, "enable") as enable,
+            patch.object(install, "execute") as install_skills,
+        ):
+            self.assertEqual(self.cli("setup", "--categories", "写作", "办公", "--github-cli"), 0)
+            scan.assert_called_once_with(gh.get_cli, keys=("writing", "office"))
+            self.assertEqual(self.cli("setup", "--categories", "dev"), 0)
+            scan.assert_called_with(keys=("dev",))
+            self.assertEqual(watch.preferences(), ("writing", "office"))
+            self.assertFalse((watch.BASE / "xhs-window.json").exists())
+            for mock in (xhs, enable, install_skills):
+                mock.assert_not_called()
+
+    def test_setup_protects_legacy_job_without_saved_categories(self):
+        with patch.object(watch, "AGENTS", self.root), patch.object(gh, "scan", return_value=self.ranks):
+            old = self.root / "local.codex.ui-skills-on-start.plist"
+            old.write_text("original")
+            self.assertEqual(self.cli("setup", "--categories", "writing"), 0)
+            self.assertIsNone(watch.preferences())
+            self.assertEqual(old.read_text(), "original")
+
+    def preview(self):
+        self.row["paths"].append("skills/sibling")
+        self.ranks["rows"].append(dict(self.row, repo="demo/better", paths=["."], stars=100))
+        with (
+            patch.object(watch, "has_agent", return_value=False),
+            patch.object(gh, "scan", return_value=self.ranks),
+        ):
+            self.assertEqual(self.cli("setup", "--categories", "writing"), 0)
+        return next((watch.BASE / "runs").iterdir())
+
+    def test_preview_selected_path_only_with_fresh_inventory_and_receipts(self):
+        first = self.preview()
+        args = ("once", "--install", "--from-run", first.name, "--select", "demo/write:skills/draft")
+        with (
+            patch.object(gh, "scan") as scan,
+            patch.object(watch.catalog, "scan") as platforms,
+            patch.object(watch, "collect") as xhs,
+            patch.object(watch, "audit", side_effect=self.exercise()) as review,
+        ):
+            self.assertEqual(self.cli(*args), 0)
+            selected = json.loads((self.work / "selected.json").read_text())
+            self.assertEqual(
+                [(e["repo"], e["paths"]) for e in selected], [("demo/write", ["skills/draft"])]
+            )
+            self.assertTrue((self.target / "draft/SKILL.md").is_file())
+            self.assertEqual(len(json.loads((self.work / "installed.json").read_text())), 1)
+            self.assertFalse((first / "installed.json").exists())
+            self.assertEqual(self.cli(*args), 0)
+            review.assert_called_once()
+            for mock in (scan, platforms, xhs):
+                mock.assert_not_called()
+
+    def test_preview_rejects_changed_inputs_out_of_scope_and_unpaired_flags(self):
+        first = self.preview()
+        selected = "demo/write:skills/draft"
+        args = ("once", "--install", "--from-run", first.name, "--select")
+        with patch.object(install, "execute") as install_skills, patch.object(gh, "scan") as scan:
+            for item in ("demo/write:skills/sibling", "other/repo:."):
+                self.assertEqual(self.cli(*args, item), 2)
+            self.assertEqual(self.cli(*args, selected, "--categories", "dev"), 2)
+            self.assertEqual(self.cli("once", "--install", "--from-run", "..", "--select", selected), 2)
+            for flags in (
+                ["--from-run", first.name],
+                ["--select", selected],
+                [*args[2:], selected, "--with-xhs"],
+            ):
+                with self.assertRaises(SystemExit):
+                    self.cli("once", "--install", *flags)
+            (first / "github.json").write_text("{}")
+            self.assertEqual(self.cli(*args, selected), 2)
+            scan.assert_not_called()
+            install_skills.assert_not_called()
+
     def test_no_implicit_auto_install(self):
         with self.assertRaises(SystemExit):
             self.cli("once", "--install")

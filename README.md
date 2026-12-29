@@ -2,27 +2,46 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**按技能实际用途筛选，查重后补齐免费配套，再用样例验证。** 默认使用 GitHub、Skills.sh、ClawHub 和 SkillsMP 的公开数据。小红书默认关闭。多平台汇总后按仓库和技能目录核对来源，已安装的技能、许可不明确的项目、测试未通过的候选都会跳过。
+**把下面这一行发给 Mac 上的 Codex，跟着对话选兴趣即可。** 不需要自己敲命令。
 
-适用于 macOS 上的 Codex。项目原名 `xhs-ui-skill-watch`。已有用户请先看[旧版迁移](#旧版迁移)。
+```text
+请按仓库里的 SKILL.md 帮我安装并配置 Skill Radar。 https://github.com/Tianxiang-Li/skill-radar
+```
 
-## 1. 安装并试跑
+[首次引导写在 SKILL.md 里](SKILL.md)。Codex 会安装技能雷达，检查环境，带你选方向并生成第一份中文报告。安装其他技能、使用 GitHub 登录状态和注册启动巡检都需要单独同意。小红书默认关闭。
 
-需要 Git 和 Python 3.9+。在终端执行以下命令。多平台查询使用 Python 标准库，默认匿名读取公开数据，不需要站内账号。
+### 第一次会看到什么
+
+| 步骤 | 你可以这样回答 | Codex 会做什么 |
+|---|---|---|
+| 选兴趣 | “写作和办公，先匿名看看” | 保存你选的方向，查 GitHub 总星榜和近 7 天获星榜，结合 Skills.sh、SkillsMP、ClawHub 的公开数据和本机已有技能筛选 |
+| 看推荐 | “只装第 2 个”或“先不装” | 展示最多三项的用途、来源和推荐理由。只审核你选中的仓库和目录，查重、核验免费许可、补齐必需配套并用样例测试 |
+| 收报告 | “只手动运行”或“每次启动只查榜” | 给出实际新增、跳过原因、依赖和测试结果、安装位置及用法。也可明确授权今后每次启动审核并安装 |
+
+想先体验，可以说“全部，只看一次”，不会保存偏好。再次配置默认保留已有分类和启动任务。GitHub CLI 可选，经常查榜时推荐登录，登录由你在本机完成。普通候选的模型审核会使用 Codex 额度。主功能需要付费、绑卡或付费 API 的候选会跳过。
+
+## 1. 安装和环境检查
+
+**给执行安装的 Codex**　先读[仓库根目录的 SKILL.md](SKILL.md)，按“首次引导”检查已有安装，安装完整项目后在本次对话直接继续配置。不要只复制入口文件，也无需用户重开对话再提一次要求。
+
+<details>
+<summary>手动安装或排查环境时展开</summary>
+
+适用于 macOS 上的 Codex，需要 Git 和 Python 3.9+。公开榜单使用 Python 标准库。未安装时可在终端执行以下命令。
 
 ```sh
 mkdir -p ~/.codex/skills
 git clone --depth 1 https://github.com/Tianxiang-Li/skill-radar.git ~/.codex/skills/skill-radar
 cd ~/.codex/skills/skill-radar
-python3 -B scripts/watch.py categories
-python3 -B scripts/watch.py once --categories writing dev
+python3 -B scripts/watch.py setup
+python3 -B scripts/watch.py setup --categories writing office
 ```
 
-安装后在 Codex 新对话里试试这句话。
+`setup` 不带参数时仅显示工具、分类和任务状态，不联网、不写配置。指定分类时，首次保存并生成只读报告。已有偏好或启动任务时，指定的分类只在本轮生效。`setup` 不允许安装候选或启用小红书。以后想改长期设置用 `configure`。
 
-> 用 $skill-radar 给我看分类。我对写作、编程和数据研究感兴趣，帮我保存。先看综合候选、各平台数据和重复原因，不安装。
+已有安装须先核对仓库来源、分支并确认没有本地改动，再按需执行 `git pull --ff-only`。项目原名 `xhs-ui-skill-watch`，旧用户请看[旧版迁移](#旧版迁移)。下文命令均在技能安装目录运行。
 
-已经安装过时，在该目录确认没有本地改动后运行 `git pull --ff-only`。下文命令均在此目录运行。
+</details>
 
 ### 经常查榜或自动巡检，推荐登录 GitHub CLI
 
@@ -98,11 +117,22 @@ agent-reach login xiaohongshu
 | 查看独立精选 | `python3 -B scripts/watch.py picks --categories all` |
 | 只审核安装指定精选 | `python3 -B scripts/watch.py picks --categories writing --only humanizer --install` |
 
-可以在 Codex 中分两步操作。
+### 按预览选择，不重新查榜
 
-> 用 $skill-radar 只看我选过的方向，结合公开目录和 GitHub 双榜，不访问小红书。列出值得补充的技能、哪些与本机重复，先别装。
+对 Codex 说“只装刚才推荐的第 2 个”即可。它会用这次的预览编号、原分类和具体仓库目录来审核。榜单有变化也不会替换成其他项目。仍需联网核验上游源码、许可和依赖。已经装过、原入口不再符合条件、预览缺失或数据校验失败时，不会用其他候选补位。
 
-> 用 $skill-radar 这次最多审核两个免费技能。来源或许可不确定就跳过，检查依赖并试用后再装，最后给我报告。
+<details>
+<summary>手动指定预览中的入口</summary>
+
+不启用小红书的只读 `setup --categories …` 或 `once` 有可审核候选时，报告目录会生成 `preview.json`。从本次报告取编号，从文件的 `offers` 选一到三个完整入口，根目录写作 `.`。将下方占位值替换为实际编号、入口和原分类。
+
+```sh
+python3 -B scripts/watch.py once --install --from-run '预览编号' --select '作者/仓库:技能目录' --categories writing office
+```
+
+安装时会重查本机清单和审核选中的入口。预览只保存数据，不保存授权。直接使用 `once --install` 会重新查榜并按最新排名审核，适用于明确授权自动挑选的场景。
+
+</details>
 
 **费用和授权。** 普通候选的审核使用 [Codex CLI](https://developers.openai.com/codex/cli/)，需要 `codex login`，会用到 Codex 额度。用 `codex exec --help` 确认支持 `--approve-for-me`。此模式会在工作目录运行自动审批的审核任务，先阅读[审核说明](scripts/task.md)。不想启动安装就省略 `--install`。仅推荐核心功能不需要付费、绑卡或付费 API 的技能。第三方服务、网络、模型使用可能另有成本。
 
@@ -212,7 +242,7 @@ python3 -B scripts/watch.py enable --install --limit 1
 
 以上启动模式都不访问小红书。只有明确同意今后持续使用该渠道时才在 `enable` 命令上另加 `--with-xhs`，它与持续安装授权相互独立。升级前已注册的本版任务若没有该参数，升级后会使用四个公开来源，小红书仍然关闭。其他独立旧任务不受本版开关控制。
 
-修改兴趣用 `configure`，下次启动生效。切换模式先运行 `python3 -B scripts/watch.py disable`。停用保留报告、配置和已装技能。`--github-cli` 可用于 github、picks、once 和 enable，开启后相应任务通过本机 gh 读取公开仓库。
+修改兴趣用 `configure`，下次启动生效。切换模式先运行 `python3 -B scripts/watch.py disable`。停用保留报告、配置和已装技能。`--github-cli` 可用于带分类的 setup、github、picks、once 和 enable，开启后相应任务通过本机 gh 读取公开仓库。
 
 ## 旧版迁移
 
